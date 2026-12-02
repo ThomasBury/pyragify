@@ -75,10 +75,9 @@ you never need to touch them.
 
 - **As a human:** open `index.md`, follow a file link, read or copy the complete
   source. Check the omissions list to see what was left out.
-- **With an AI assistant or NotebookLM:** upload the Markdown parts as sources.
-  Because every block is a whole file, the model reads each file in full context
-  rather than a fragment. Scripts and agents can use `metadata.json` to locate
-  and verify any block byte-for-byte.
+- **As an agent or script:** use `index.md` to find source files and review
+  omissions. Use `metadata.json` to locate and verify the exact bytes of each
+  complete source block.
 - **Keep it fresh:** an export is a snapshot of your code at run time. Re-run the
   export whenever the code changes significantly, before sharing it again.
   Unchanged files are served from the cache, so re-runs are fast, and deleted

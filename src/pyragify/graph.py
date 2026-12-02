@@ -414,8 +414,23 @@ class _PythonCallVisitor(ast.NodeVisitor):
             binding = scope.lookup(receiver)
             if isinstance(binding, ast.arg) and receiver in ("self", "cls"):
                 method = self.scopes[binding]
-                positional = method.node.args.posonlyargs + method.node.args.args
-                binding = method.parent.node if positional and binding is positional[0] else None
+                node = method.node
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    return None
+                positional = node.args.posonlyargs + node.args.args
+                if not positional or binding is not positional[0]:
+                    return None
+                for decorator in node.decorator_list:
+                    if isinstance(decorator, ast.Name):
+                        if decorator.id == "staticmethod":
+                            return None
+                        imported = self.imported_call([decorator.id], method.parent)
+                        if (imported and not imported["level"] and imported["module"] == "builtins"
+                                and imported["symbol"] == "staticmethod"):
+                            return None
+                    elif isinstance(decorator, ast.Attribute) and decorator.attr == "staticmethod":
+                        return None
+                binding = method.parent.node
             if not isinstance(binding, ast.ClassDef):
                 return None
             members = self.scopes[binding].bindings.get(call.func.attr, [])

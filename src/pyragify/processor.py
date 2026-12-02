@@ -10,6 +10,7 @@ import pathspec
 import logging
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from io import StringIO
@@ -109,7 +110,7 @@ DEFAULT_SKIP_PATTERNS = [
     "*.svg",
 ]
 
-CACHE_VERSION = 10
+CACHE_VERSION = 11
 CACHE_FILENAME = ".pyragify-cache.json"
 MANAGED_OUTPUT_SUBDIRS = sorted(set(FILE_TYPE_MAP.values()) | {"other"})
 
@@ -750,6 +751,7 @@ class RepoContentProcessor:
             self.output_dir / self.graph_config.get("output_dir", "graphs")
         ) if enable_graph else None
         self._gitignore_specs = {}
+        self._ignore_root = self.repo_path
         self.max_words = max_words
         self.max_file_size = max_file_size
         self.scan_secrets = scan_secrets
@@ -757,7 +759,7 @@ class RepoContentProcessor:
         self.skip_dirs = skip_dirs or ["node_modules", "__pycache__"]
         self.ignore_patterns = self.load_ignore_patterns()
         self.current_word_counts = defaultdict(int)
-        self.content_buffers = defaultdict(str)
+        self.content_buffers = defaultdict(bytearray)
         self.hashes = {}
         self.cache_path = self.output_dir / CACHE_FILENAME
         self._reject_output_links(self.cache_path)
@@ -801,7 +803,7 @@ class RepoContentProcessor:
 
     def _reset_run_state(self) -> None:
         self.current_word_counts = defaultdict(int)
-        self.content_buffers = defaultdict(str)
+        self.content_buffers = defaultdict(bytearray)
         self.file_counter = defaultdict(int)
         self.metadata = self._empty_metadata()
         for root in (self.output_dir, self.graph_output_dir):
@@ -875,6 +877,7 @@ class RepoContentProcessor:
                    for root in (self.output_dir, self.graph_output_dir) if root is not None)
 
     def _discover_files(self):
+        self._ignore_root = self.repo_path
         ceilings = set()
         resolve_ceiling = True
         for entry in os.environ.get("GIT_CEILING_DIRECTORIES", "").split(os.pathsep):
@@ -894,7 +897,10 @@ class RepoContentProcessor:
 
         if git_root is not None or "GIT_DIR" in os.environ:
             def git(*args: str) -> bytes:
-                result = subprocess.run(["git", "-C", str(self.repo_path), *args], capture_output=True)
+                try:
+                    result = subprocess.run(["git", "-C", str(self.repo_path), *args], capture_output=True)
+                except OSError as error:
+                    raise RuntimeError(f"Could not run Git for {self.repo_path}: {error}") from error
                 if result.returncode:
                     diagnostic = os.fsdecode(result.stderr or result.stdout).strip()
                     raise RuntimeError(
@@ -911,33 +917,30 @@ class RepoContentProcessor:
                         raise RuntimeError(f"Git reported a path outside the source directory: {name!r}")
                 return paths
 
-            try:
-                root_name = os.fsdecode(git("rev-parse", "--show-toplevel")).removesuffix("\n")
-                if platform == "win32":
-                    root_name = root_name.removesuffix("\r")
-                worktree = Path(root_name)
-                if not worktree.is_absolute():
-                    raise RuntimeError(f"Git reported an invalid worktree path {root_name!r}")
-                worktree = worktree.resolve()
-                if git_root is not None and worktree != git_root:
-                    raise RuntimeError(f"Git reported worktree {worktree} but expected {git_root}")
-                if not self.repo_path.is_relative_to(worktree):
-                    raise RuntimeError(f"Source directory {self.repo_path} is outside Git worktree {worktree}")
+            root_name = os.fsdecode(git("rev-parse", "--show-toplevel")).removesuffix("\n")
+            if platform == "win32":
+                root_name = root_name.removesuffix("\r")
+            worktree = Path(root_name)
+            if not worktree.is_absolute():
+                raise RuntimeError(f"Git reported an invalid worktree path {root_name!r}")
+            worktree = worktree.resolve()
+            if git_root is not None and worktree != git_root:
+                raise RuntimeError(f"Git reported worktree {worktree} but expected {git_root}")
+            if not self.repo_path.is_relative_to(worktree):
+                raise RuntimeError(f"Source directory {self.repo_path} is outside Git worktree {worktree}")
+            self._ignore_root = worktree
 
-                ignored = git_paths("--others", "--ignored", "--exclude-standard", "--directory")
-                listed = git_paths("--cached", "--others", "--exclude-standard")
-            except (OSError, RuntimeError, ValueError) as error:
-                logger.warning("Git discovery failed, falling back to directory walk: %s", error)
-            else:
-                if git_root is not None:
-                    self.metadata["skipped_files"].append({"path": ".git", "reason": "Git repository metadata"})
-                for name in ignored:
-                    if not self._is_inside_output_dir(self.repo_path / name):
-                        self.metadata["skipped_files"].append({
-                            "path": name, "reason": "Git ignore rule (directory entries cover descendants)"})
-                for name in listed:
-                    yield self.repo_path / name
-                return
+            ignored = git_paths("--others", "--ignored", "--exclude-standard", "--directory")
+            listed = git_paths("--cached", "--others", "--exclude-standard")
+            if git_root == self.repo_path:
+                self.metadata["skipped_files"].append({"path": ".git", "reason": "Git repository metadata"})
+            for name in ignored:
+                if not self._is_inside_output_dir(self.repo_path / name):
+                    self.metadata["skipped_files"].append({
+                        "path": name, "reason": "Git ignore rule (directory entries cover descendants)"})
+            for name in listed:
+                yield self.repo_path / name
+            return
 
         def walk_error(error):
             raise error
@@ -959,20 +962,29 @@ class RepoContentProcessor:
                 yield root / name
 
     def _matches_gitignore(self, path: Path) -> bool:
-        ignored = False
-        for directory in reversed((path.parent, *path.parent.parents)):
-            if directory != self.repo_path and self.repo_path not in directory.parents:
-                continue
-            if directory not in self._gitignore_specs:
-                ignore = directory / ".gitignore"
-                self._gitignore_specs[directory] = pathspec.PathSpec.from_lines(
-                    "gitwildmatch", ignore.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-                    if ignore.is_file() and not ignore.is_symlink() else [])
-            relative = path.relative_to(directory).as_posix() + ("/" if path.is_dir() else "")
-            for pattern in self._gitignore_specs[directory].patterns:
-                if pattern.include is not None and pattern.match_file(relative):
-                    ignored = pattern.include
-        return ignored
+        directories = [directory for directory in reversed(path.parents)
+                       if directory.is_relative_to(self._ignore_root)]
+        is_directory = path.is_dir()
+        # A rule inside an excluded directory cannot re-include its descendants.
+        for candidate in (*directories[1:], path):
+            ignored = False
+            for directory in directories:
+                if directory == candidate:
+                    break
+                if directory not in self._gitignore_specs:
+                    ignore = directory / ".gitignore"
+                    lines = ignore.read_text(encoding="utf-8", errors="surrogateescape").splitlines() \
+                        if ignore.is_file() and not ignore.is_symlink() else []
+                    self._gitignore_specs[directory] = pathspec.PathSpec.from_lines("gitwildmatch", lines)
+                relative = candidate.relative_to(directory).as_posix()
+                if candidate != path or is_directory:
+                    relative += "/"
+                for pattern in self._gitignore_specs[directory].patterns:
+                    if pattern.include is not None and pattern.match_file(relative):
+                        ignored = pattern.include
+            if ignored:
+                return True
+        return False
 
     def _publish_output(self, stage: Path) -> None:
         """Publish prepared artifacts, restoring previous files on a write failure."""
@@ -1121,7 +1133,7 @@ class RepoContentProcessor:
 
         for ignore_file in [".dockerignore"]:
             file_path = self.repo_path / ignore_file
-            if file_path.exists() and not file_path.is_symlink():
+            if file_path.is_file() and not file_path.is_symlink():
                 logger.info(f"Loading ignore patterns from {ignore_file}")
                 with open(file_path, "r", encoding="utf-8", errors="surrogateescape") as f:
                     ignore_patterns.extend(f.readlines())
@@ -1152,7 +1164,7 @@ class RepoContentProcessor:
         """
 
         relative_path = file_path.relative_to(self.repo_path)
-        if any(part.is_symlink() for part in (file_path, *file_path.parents)):
+        if any(part.is_symlink() or part.is_junction() for part in (file_path, *file_path.parents)):
             return True
         if self._matches_gitignore(file_path):
             return True
@@ -1204,13 +1216,16 @@ class RepoContentProcessor:
         if self.current_word_counts[subdir] + chunk_word_count > self.max_words:
             self.save_content(subdir)
         output = {"part": f"{subdir}/chunk_{self.file_counter[subdir]}.md"}
+        buffer = self.content_buffers[subdir]
+        encoded = formatted.encode("utf-8")
         if chunk.get("type") == "file":
-            # The last line is the closing fence; offsets exclude its framing newline.
-            end = len((self.content_buffers[subdir] + formatted.rsplit("\n", 1)[0]).encode("utf-8"))
+            # The last newline frames the closing fence and sits just after the source.
+            end = len(buffer) + encoded.rindex(b"\n")
             output.update({"anchor": "source-" + file_path.encode("utf-8").hex(),
                            "start_line": chunk["start_line"], "end_line": chunk["end_line"],
                            "start_byte": end - len(chunk["content"].encode("utf-8")), "end_byte": end})
-        self.content_buffers[subdir] += formatted + "\n\n"
+        buffer.extend(encoded)
+        buffer.extend(b"\n\n")
         self.current_word_counts[subdir] += chunk_word_count
         return output
 
@@ -1238,7 +1253,7 @@ class RepoContentProcessor:
         To save the current content to a subdirectory:
             >>> processor = RepoContentProcessor(repo_path=Path("repo"), output_dir=Path("output"))
             >>> subdir = Path("python")
-            >>> processor.content_buffers[subdir] = "This is some chunked content."
+            >>> processor.content_buffers[subdir].extend(b"This is some chunked content.")
             >>> processor.current_word_counts[subdir] = 5
             >>> processor.save_content(subdir)
 
@@ -1251,10 +1266,10 @@ class RepoContentProcessor:
         if self.content_buffers[subdir]:
             file_path = self.output_dir / subdir / f"chunk_{self.file_counter[subdir]}.md"
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_bytes(self.content_buffers[subdir].encode("utf-8"))
+            file_path.write_bytes(self.content_buffers[subdir])
             logger.info(f"Saved chunk to {file_path}")
             self.file_counter[subdir] += 1
-            self.content_buffers[subdir] = ""
+            self.content_buffers[subdir].clear()
             self.current_word_counts[subdir] = 0
             
     def process_repo(self):
@@ -1276,22 +1291,29 @@ class RepoContentProcessor:
         files_to_process = []
 
         for file_path in self._discover_files():
-            if not file_path.is_symlink() and not file_path.is_file():
-                if file_path.is_dir():
-                    self.metadata["skipped_files"].append({
-                        "path": file_path.relative_to(self.repo_path).as_posix() + "/",
-                        "reason": "Nested repository or submodule boundary"})
-                continue
             if self._is_inside_output_dir(file_path):
                 logger.debug(f"Skipped generated output artifact: {file_path}")
                 continue
+            relative_path = str(file_path.relative_to(self.repo_path))
+            try:
+                mode = file_path.lstat().st_mode
+            except (FileNotFoundError, NotADirectoryError):
+                self.metadata["skipped_files"].append({
+                    "path": relative_path, "reason": "Source path missing from working tree"})
+                continue
+            if stat.S_ISDIR(mode) or not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+                if stat.S_ISDIR(mode):
+                    relative_path = file_path.relative_to(self.repo_path).as_posix() + "/"
+                    reason = "Nested repository or submodule boundary"
+                else:
+                    reason = "Special file (not regular source)"
+                self.metadata["skipped_files"].append({"path": relative_path, "reason": reason})
+                continue
             if self.should_skip(file_path):
-                relative_path = str(file_path.relative_to(self.repo_path))
                 if not any(entry["path"] == relative_path for entry in self.metadata["skipped_files"]):
                     self.metadata["skipped_files"].append({"path": relative_path, "reason": "Skipped by pattern or size"})
                 continue
 
-            relative_path = str(file_path.relative_to(self.repo_path))
             try:
                 source = file_path.read_bytes()
                 if b"\x00" in source:

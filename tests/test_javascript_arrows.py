@@ -3,7 +3,7 @@ import json
 import pytest
 
 from pyragify.graph import GraphQuery, KnowledgeGraph
-from pyragify.processor import FileProcessor, RepoContentProcessor
+from pyragify.processor import CACHE_VERSION, FileProcessor, RepoContentProcessor
 from test_handoff import check_handoff
 
 
@@ -187,7 +187,7 @@ def test_arrow_cache_rebuild_and_source_handoff(tmp_path, monkeypatch):
         assert export().to_dict() == original.to_dict()
     path = output / '.pyragify-cache.json'
     cache = json.loads(path.read_text())
-    assert cache['version'] == 10
+    assert cache['version'] == CACHE_VERSION
     cache['version'] = 9
     for record in cache['files'].values():
         record['graph']['edges'] = []

@@ -53,6 +53,8 @@ def process_repo(
 
     This command processes a repository using a configuration file and optional command-line overrides. 
     Each source file is retained once. A file or index that cannot fit the word limit fails before publication.
+    A Git worktree or explicit GIT_DIR requires successful Git discovery. If discovery fails,
+    the previous handoff stays intact. Plain directories use filesystem discovery.
 
     Parameters
     ----------
@@ -179,7 +181,7 @@ def query_graph(
     depth: int = typer.Option(2, help="Traversal depth for related context."),
     pattern: str = typer.Option(None, help="Search pattern for pattern matching."),
     output_format: str = typer.Option("json", help="Output format (json, text)."),
-    config_file: Path = typer.Option("config.yaml", help="Configuration YAML for the default graph path."),
+    config_file: Path = typer.Option("config.yaml", help="Configuration YAML for locating the current export."),
 ) -> None:
     """
     Query the knowledge graph for context and relationships.
@@ -203,8 +205,22 @@ def query_graph(
 
         if graph_path is None:
             config = OmegaConf.load(config_file) if config_file.exists() else {}
-            graph_config = _plain_dict(_config_value(config, "graph", {}))
-            graph_path = _output_dir(config) / graph_config.get("output_dir", "graphs") / "repository_graph.json"
+            output_dir = _output_dir(config)
+            try:
+                manifest = load_json(output_dir / "metadata.json", "Handoff manifest")
+            except FileNotFoundError:
+                graph_config = _plain_dict(_config_value(config, "graph", {}))
+                graph_path = output_dir / graph_config.get("output_dir", "graphs") / "repository_graph.json"
+            else:
+                if "graph" not in manifest:
+                    typer.echo("Error: The current export has no graph. Export with --enable-graph "
+                               "or pass --graph-path for an archived graph.", err=True)
+                    raise typer.Exit(1)
+                graph_info = manifest["graph"]
+                path = graph_info.get("output_path") if isinstance(graph_info, dict) else None
+                if not isinstance(path, str) or not path.strip():
+                    raise ValueError("Handoff manifest is missing a valid graph.output_path")
+                graph_path = output_dir / path
         if not graph_path.exists():
             typer.echo(f"Error: Graph file '{graph_path}' not found.", err=True)
             raise typer.Exit(1)

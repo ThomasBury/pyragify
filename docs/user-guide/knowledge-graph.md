@@ -41,9 +41,11 @@ pyragify query-graph --command related --entity 'src/app.py::A' --depth 2
 Relative graph output directories are resolved under the text output directory.
 The manifest records `graph.output_path` relative to that directory. A graph
 on a different Windows drive uses an absolute path.
-Queries use `output_dir` and `graph.output_dir` from `config.yaml` or the file
-given to `--config-file`. Pass `--graph-path` to use a different graph. Existing
-graph JSON can be queried with the base package.
+Implicit queries read `metadata.json` in the configured `output_dir` and use
+its graph path. A source-only rerun reports that the current export has no
+graph. Pass `--graph-path` to query an archived graph. Without a manifest,
+queries still look under the configured `graph.output_dir`. The base package
+can query existing graph JSON.
 Graphs are stored as JSON with `nodes`, `edges`, and `metadata` fields. See the
 [CLI reference](cli-reference.md) for query options.
 

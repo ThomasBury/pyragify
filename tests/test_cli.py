@@ -162,21 +162,43 @@ def test_query_graph_resolves_configured_output(tmp_path, monkeypatch, config_na
         encoding="utf-8",
     )
     runner = CliRunner()
-    export = runner.invoke(app, ["process-repo", "--config-file", config_name])
+    export = runner.invoke(app, ["process-repo", "--config-file", config_name,
+                                 "--graph-output-dir", graph_dir])
     assert export.exit_code == 0, export.output
     manifest = json.loads((tmp_path / "export/metadata.json").read_text(encoding="utf-8"))
     assert manifest["graph"]["output_path"] == f"{graph_dir}/repository_graph.json"
 
+    # Change the config's graph path. The current manifest still identifies the export.
+    config_path.write_text(config_path.read_text(encoding="utf-8").replace(
+        f"output_dir: {graph_dir}", "output_dir: unused-graphs"), encoding="utf-8")
     options = ["--config-file", config_name] if config_name != "config.yaml" else []
     query = runner.invoke(app, ["query-graph", "--command", "stats", *options])
     assert query.exit_code == 0, query.output
     assert json.loads(query.output)["total_nodes"] == 2
 
+    graph_path = tmp_path / "export" / graph_dir / "repository_graph.json"
+    (repo / "app.py").write_text("def changed(): pass\n", encoding="utf-8")
+    export = runner.invoke(app, ["process-repo", "--config-file", config_name, "--no-enable-graph"])
+    assert export.exit_code == 0, export.output
+    config_path.write_text(config_path.read_text(encoding="utf-8").replace(
+        "output_dir: unused-graphs", f"output_dir: {graph_dir}"), encoding="utf-8")
+    assert graph_path.is_file()
+    query = runner.invoke(app, ["query-graph", "--command", "stats", *options])
+    assert query.exit_code == 1
+    assert "The current export has no graph" in query.output
+
     # An explicit graph path takes priority even when the config cannot be parsed.
+    config = config_path.read_text(encoding="utf-8")
     config_path.write_text("[invalid YAML", encoding="utf-8")
     query = runner.invoke(app, ["query-graph", "--command", "stats",
-                                "--graph-path", f"export/{graph_dir}/repository_graph.json",
+                                "--graph-path", str(graph_path),
                                 "--config-file", config_name])
+    assert query.exit_code == 0, query.output
+
+    # Standalone graph directories without a handoff still use the configured path.
+    config_path.write_text(config, encoding="utf-8")
+    (tmp_path / "export/metadata.json").unlink()
+    query = runner.invoke(app, ["query-graph", "--command", "stats", *options])
     assert query.exit_code == 0, query.output
 
 

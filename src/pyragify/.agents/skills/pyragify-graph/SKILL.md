@@ -37,6 +37,11 @@ uv run pyragify query-graph --graph-path ./pyragify-graph-output/graphs/reposito
 uv run pyragify query-graph --graph-path ./pyragify-graph-output/graphs/repository_graph.json --command search --pattern 'run|app[.]py'
 ```
 
+To query the current export, use `query-graph --config-file pyragify-graph.yaml`
+with your query options and omit `--graph-path`. The CLI reads the graph path
+from the manifest. After a source-only rerun, it reports that the current export
+has no graph. Use an explicit `--graph-path` for archived JSON.
+
 `search` uses a case-insensitive regular expression and returns IDs, types,
 names, and file paths. Discover an entity first; do not invent IDs from names.
 If the search reports the function ID `app.py::run`, use that exact ID for
@@ -74,8 +79,10 @@ extraction is limited. Manifest `output.part`/`anchor` locate each block;
 slice of the Markdown part. File `hash` values are MD5 snapshot identifiers,
 not security signatures.
 
-Git/ignore rules, configured exclusions, size limits, binary filtering, and
-symlink exclusions affect selection; these filters do not detect secrets.
+Worktree exports require successful Git discovery. If discovery fails, the CLI
+keeps the previous export intact. Plain directories use filesystem discovery.
+Review omissions for missing tracked paths and special files. Ignore rules,
+configured exclusions, size limits, and binary filtering do not detect secrets.
 Review output before sharing it. `max_words` counts whitespace-separated words,
 not tokens, including Markdown framing. Files stay whole; an oversized formatted
 file or index fails the export. `max_file_size` records oversized inputs as

@@ -6,6 +6,7 @@ This guide will help you install Pyragify on your system.
 
 - **Python**: Version 3.12 only (`>=3.12,<3.13`)
 - **Operating System**: Linux, macOS, or Windows
+- **Git**: Required on `PATH` for exports from Git worktrees
 
 Python 3.12 is the compatibility target exercised in CI for the pinned native
 parser stack and the packaged skills. Both base and graph installs declare the

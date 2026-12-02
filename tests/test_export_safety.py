@@ -109,8 +109,10 @@ def test_git_discovery_from_source_subdirectory(tmp_path, linked):
     nested = repo / "nested"
     nested.mkdir()
     (nested / "tracked.py").write_text("TRACKED = True\n")
-    (repo / ".gitignore").write_text("/nested/ignored.py\n")
+    (nested / "tracked-ignored.py").write_text("PRIVATE = True\n")
+    (repo / ".gitignore").write_text("/nested/ignored.py\n/nested/tracked-ignored.py\n")
     subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "nested/tracked-ignored.py"], check=True)
     if linked:
         subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
                         "commit", "-q", "--no-gpg-sign", "-m", "Test worktree"], check=True)
@@ -124,12 +126,31 @@ def test_git_discovery_from_source_subdirectory(tmp_path, linked):
     processor = RepoContentProcessor(nested, output)
     processor.process_repo()
     assert [item["path"] for item in processor.metadata["processed_files"]] == ["new.py", "tracked.py"]
-    assert any(item["path"] == "ignored.py" for item in processor.metadata["skipped_files"])
+    omissions = {item["path"] for item in processor.metadata["skipped_files"]}
+    assert {"ignored.py", "tracked-ignored.py"} <= omissions
+
+
+def test_subdirectory_cannot_reinclude_files_from_ignored_parent(tmp_path):
+    repo, output = source(tmp_path)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    nested = repo / "nested"
+    nested.mkdir()
+    (repo / ".gitignore").write_text("/nested/\n")
+    (nested / ".gitignore").write_text("!app.py\n")
+    (nested / "app.py").write_text("PRIVATE = True\n")
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "nested/app.py"], check=True)
+
+    processor = RepoContentProcessor(nested, output)
+    processor.process_repo()
+    assert processor.metadata["processed_files"] == []
+    assert any(item["path"] == "app.py" for item in processor.metadata["skipped_files"])
 
 
 @pytest.mark.parametrize("contained", [False, True])
-def test_git_discovery_with_explicit_worktree(tmp_path, monkeypatch, caplog, contained):
+def test_git_discovery_with_explicit_worktree(tmp_path, monkeypatch, contained):
     repo, output = source(tmp_path)
+    RepoContentProcessor(repo, output).process_repo()
+    before = snapshot(output)
     metadata = tmp_path / "metadata"
     subprocess.run(["git", "init", "-q", "--bare", str(metadata)], check=True)
     monkeypatch.setenv("GIT_DIR", str(metadata))
@@ -141,19 +162,21 @@ def test_git_discovery_with_explicit_worktree(tmp_path, monkeypatch, caplog, con
     (nested / "included.py").write_text("INCLUDED = True\n")
     (nested / "excluded.py").write_text("EXCLUDED = True\n")
     processor = RepoContentProcessor(nested, output)
-    processor.process_repo()
-    paths = [item["path"] for item in processor.metadata["processed_files"]]
     if contained:
-        assert paths == ["included.py"]
+        processor.process_repo()
+        assert [item["path"] for item in processor.metadata["processed_files"]] == ["included.py"]
     else:
-        assert paths == ["excluded.py", "included.py"]
-        assert "falling back to directory walk" in caplog.text
-        assert "outside Git worktree" in caplog.text
+        with pytest.raises(RuntimeError, match="outside Git worktree"):
+            processor.process_repo()
+        assert snapshot(output) == before
 
 
 @pytest.mark.parametrize("marker", ["invalid gitfile", "empty ancestor", "mismatched worktree"])
-def test_damaged_git_worktree_uses_directory_walk(tmp_path, caplog, marker):
+def test_damaged_git_worktree_preserves_bundle(tmp_path, marker):
     repo, output = source(tmp_path)
+    RepoContentProcessor(repo, output).process_repo()
+    before = snapshot(output)
+    (repo / "app.py").write_text("CHANGED = True\n")
     if marker == "mismatched worktree":
         subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         (repo / ".git").mkdir()
@@ -166,23 +189,27 @@ def test_damaged_git_worktree_uses_directory_walk(tmp_path, caplog, marker):
         result = subprocess.run(["git", "-C", str(repo), "rev-parse", "--show-toplevel"], capture_output=True)
         assert result.returncode != 0 and result.stderr
         diagnostic = os.fsdecode(result.stderr).strip()
-    processor = RepoContentProcessor(repo, output)
-    processor.process_repo()
-    assert "falling back to directory walk" in caplog.text
-    assert diagnostic in caplog.text
-    assert [item["path"] for item in processor.metadata["processed_files"]] == ["app.py"]
+    with pytest.raises(RuntimeError) as raised:
+        RepoContentProcessor(repo, output).process_repo()
+    assert diagnostic in str(raised.value)
+    assert snapshot(output) == before
 
 
 @pytest.mark.parametrize("failure", ["missing", "--ignored", "--cached"])
-def test_git_command_failure_uses_directory_walk(tmp_path, monkeypatch, caplog, failure):
+def test_git_command_failure_preserves_bundle(tmp_path, monkeypatch, failure):
     repo, output = source(tmp_path)
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    RepoContentProcessor(repo, output).process_repo()
-    (repo / "app.py").write_text("CHANGED = True\n")
     (repo / ".gitignore").write_text("ignored.py\n")
     (repo / "ignored.py").write_text("IGNORED = True\n")
     (repo / ".git/info/exclude").write_text("git-only.py\n")
     (repo / "git-only.py").write_text("WALKED = True\n")
+    args = ["process-repo", "--config-file", str(tmp_path / "missing.yaml"),
+            "--repo-path", str(repo), "--output-dir", str(output)]
+    runner = CliRunner()
+    initial = runner.invoke(app, args)
+    assert initial.exit_code == 0, initial.output
+    before = snapshot(output)
+    (repo / "app.py").write_text("CHANGED = True\n")
     run = subprocess.run
 
     def failing_git(args, **kwargs):
@@ -194,14 +221,41 @@ def test_git_command_failure_uses_directory_walk(tmp_path, monkeypatch, caplog, 
 
     monkeypatch.setattr(subprocess, "run", failing_git)
     expected = "git executable is missing" if failure == "missing" else "fatal: injected index read failure"
-    processor = RepoContentProcessor(repo, output)
-    processor.process_repo()
-    assert "falling back to directory walk" in caplog.text
-    assert expected in caplog.text
-    assert {item["path"] for item in processor.metadata["processed_files"]} == {
-        ".gitignore", "app.py", "git-only.py"}
-    assert not any(item["path"] == "git-only.py" for item in processor.metadata["skipped_files"])
-    assert "CHANGED = True" in (output / "python/chunk_0.md").read_text()
+    failed = runner.invoke(app, args)
+    assert failed.exit_code == 1
+    assert expected in failed.output
+    assert snapshot(output) == before
+
+
+def test_deleted_tracked_file_is_an_omission(tmp_path):
+    repo, output = source(tmp_path)
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "app.py"], check=True)
+    RepoContentProcessor(repo, output).process_repo()
+    (repo / "app.py").unlink()
+    RepoContentProcessor(repo, output).process_repo()
+    manifest = json.loads((output / "metadata.json").read_text(encoding="utf-8"))
+    assert manifest["processed_files"] == []
+    assert {"path": "app.py", "reason": "Source path missing from working tree"} in manifest["skipped_files"]
+    assert "app.py" in (output / "index.md").read_text(encoding="utf-8")
+    assert not (output / "python/chunk_0.md").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Requires POSIX named pipes")
+@pytest.mark.parametrize("git_repo", [False, True])
+def test_named_pipe_is_an_omission(tmp_path, git_repo):
+    repo, output = source(tmp_path)
+    pipe = repo / ".dockerignore"
+    if git_repo:
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        pipe.touch()
+        subprocess.run(["git", "-C", str(repo), "add", pipe.name], check=True)
+        pipe.unlink()
+    os.mkfifo(pipe)
+    RepoContentProcessor(repo, output).process_repo()
+    manifest = json.loads((output / "metadata.json").read_text(encoding="utf-8"))
+    assert [item["path"] for item in manifest["processed_files"]] == ["app.py"]
+    assert {"path": pipe.name, "reason": "Special file (not regular source)"} in manifest["skipped_files"]
 
 
 @pytest.mark.parametrize("offset", [0, 2047, 4096])
