@@ -1,4 +1,7 @@
 import json
+import logging
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -128,6 +131,94 @@ def test_process_repo_requires_repo_path_without_config(tmp_path, monkeypatch):
 
     assert result.exit_code == 1
     assert "kwargs" not in captured
+
+
+@pytest.mark.parametrize(("yaml_verbose", "override", "debug"), [
+    (False, "--verbose", True),
+    (True, None, True),
+    (True, "--no-verbose", False),
+])
+def test_process_repo_verbose_reports_cache_reuse_on_stderr(tmp_path, yaml_verbose, override, debug):
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"repo_path: source\noutput_dir: export\nverbose: {str(yaml_verbose).lower()}\n",
+        encoding="utf-8",
+    )
+    args = [sys.executable, "-m", "pyragify", "process-repo"]
+    subprocess.run(args, cwd=tmp_path, check=True, capture_output=True)
+    if override is not None:
+        args.append(override)
+    warm = subprocess.run(args, cwd=tmp_path, check=True, capture_output=True, text=True)
+    diagnostic = "Reused cached chunks for unchanged file:"
+    assert (diagnostic in warm.stderr) is debug
+    assert diagnostic not in warm.stdout
+    manifest = json.loads((tmp_path / "export/metadata.json").read_text(encoding="utf-8"))
+    assert manifest["reused_files"] == ["app.py"]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_process_repo_restores_package_logger_level(tmp_path, monkeypatch, fails):
+    package_logger = logging.getLogger("pyragify")
+    monkeypatch.setattr(package_logger, "level", logging.WARNING)
+
+    def process(self):
+        assert logging.getLogger("pyragify.processor").getEffectiveLevel() == logging.DEBUG
+        if fails:
+            raise RuntimeError("processing failed")
+
+    monkeypatch.setattr("pyragify.cli.RepoContentProcessor.process_repo", process)
+    result = CliRunner().invoke(
+        app, ["process-repo", "--config-file", str(tmp_path / "missing.yaml"),
+              "--repo-path", str(tmp_path), "--output-dir", str(tmp_path / "export"),
+              "--verbose"],
+    )
+    assert result.exit_code == int(fails), result.output
+    assert package_logger.level == logging.WARNING
+
+
+@pytest.mark.parametrize("graph_mode", ["--enable-graph", "--no-enable-graph"])
+@pytest.mark.parametrize(("flag", "value"), [
+    ("--include-relationships", "calls"),
+    ("--graph-format", "graphml"),
+])
+def test_explicit_unsupported_graph_options_preserve_handoff(tmp_path, monkeypatch, graph_mode, flag, value):
+    monkeypatch.chdir(tmp_path)
+    repo = tmp_path / "source"
+    repo.mkdir()
+    app_py = repo / "app.py"
+    app_py.write_text("def run(): pass\n", encoding="utf-8")
+    export = tmp_path / "export"
+    args = ["process-repo", "--repo-path", str(repo), "--output-dir", str(export), graph_mode]
+    runner = CliRunner()
+    result = runner.invoke(app, [*args, "--graph-format", "json"])
+    assert result.exit_code == 0, result.output
+    before = {path: path.read_bytes() for path in export.rglob("*") if path.is_file()}
+    assert export / "metadata.json" in before
+
+    app_py.write_text("def changed(): pass\n", encoding="utf-8")
+    result = runner.invoke(app, [*args, flag, value])
+    assert result.exit_code == 2, result.output
+    assert flag in result.output
+    assert {path: path.read_bytes() for path in export.rglob("*") if path.is_file()} == before
+
+
+def test_source_only_yaml_allows_dormant_graph_settings(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source/app.py").write_text("print('hello')\n", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(
+        "repo_path: source\noutput_dir: export\ngraph:\n"
+        "  enabled: false\n  format: graphml\n  relationships: [calls]\n",
+        encoding="utf-8",
+    )
+    result = CliRunner().invoke(app, ["process-repo"])
+    assert result.exit_code == 0, result.output
+    manifest = json.loads((tmp_path / "export/metadata.json").read_text(encoding="utf-8"))
+    assert "graph" not in manifest
+    assert [entry["path"] for entry in manifest["processed_files"]] == ["app.py"]
 
 
 def test_query_graph_invalid_command_does_not_echo_exit_code(tmp_path):

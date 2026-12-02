@@ -30,6 +30,17 @@ def snapshot(output):
             for p in output.rglob("*") if p.is_file()}
 
 
+def assert_link_omissions(output, paths, reason, target_content):
+    manifest = json.loads((output / "metadata.json").read_text(encoding="utf-8"))
+    index = (output / "index.md").read_text(encoding="utf-8")
+    for path in paths:
+        assert {"path": str(path), "reason": reason} in manifest["skipped_files"]
+        label = json.dumps(str(path)).replace('"', "&quot;")
+        assert f"- {label}: {reason}" in index
+    assert [entry["path"] for entry in manifest["processed_files"]] == ["app.py"]
+    assert all(target_content not in contents for contents in snapshot(output).values())
+
+
 @pytest.mark.parametrize("ancestor", [False, True])
 def test_source_cannot_be_output(tmp_path, ancestor):
     repo, _ = source(tmp_path)
@@ -85,7 +96,36 @@ def test_selection_honors_nested_ignores_and_symlink_boundary(tmp_path, git_repo
     assert not paths.intersection({"link.py", "private/secret.py", "private/drop.txt",
                                    "blocked/hidden.py", "generated-graphs/old.json"})
     assert not any(path.startswith("linked-dir/") for path in paths)
-    assert "external secret" not in "".join(p.read_text() for p in output.rglob("*.txt"))
+    assert all(b"external secret" not in contents for contents in snapshot(output).values())
+
+
+@pytest.mark.parametrize("git_repo", [False, True])
+def test_source_symlink_omissions(tmp_path, git_repo):
+    repo, output = source(tmp_path)
+    target = tmp_path / "external"
+    target.mkdir()
+    (target / "tracked.py").write_bytes(b"external source must stay outside the export")
+    (repo / "linked.py").symlink_to(target / "tracked.py")
+    (repo / "dangling.py").symlink_to(target / "missing.py")
+    directory = repo / "linked-dir"
+    expected = ["linked.py", "dangling.py", directory.name]
+    if git_repo:
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        directory.mkdir()
+        tracked = directory / "tracked.py"
+        tracked.write_text("original tracked source", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "-f",
+                        "linked.py", "dangling.py", "linked-dir/tracked.py"], check=True)
+        tracked.unlink()
+        directory.rmdir()
+        expected.append(tracked.relative_to(repo))
+    directory.symlink_to(target, target_is_directory=True)
+
+    RepoContentProcessor(repo, output).process_repo()
+    assert_link_omissions(
+        output, expected,
+        "Symlink excluded", b"external source must stay outside the export",
+    )
 
 
 def test_plain_directory_does_not_need_git(tmp_path, monkeypatch):
@@ -447,6 +487,32 @@ def test_symlinked_chunk_cannot_change_external_file(tmp_path, legacy):
     assert snapshot(output) == before
     assert chunk.is_symlink()
     assert external.read_text() == "precious"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Directory junctions require Windows")
+@pytest.mark.parametrize("git_repo", [False, True])
+def test_source_junction_omissions(tmp_path, git_repo):
+    repo, output = source(tmp_path)
+    target = tmp_path / "external"
+    target.mkdir()
+    (target / "tracked.py").write_bytes(b"junction source must stay outside the export")
+    junction = repo / "linked-dir"
+    if git_repo:
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        junction.mkdir()
+        tracked = junction / "tracked.py"
+        tracked.write_text("original tracked source", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "-f", "linked-dir/tracked.py"], check=True)
+        tracked.unlink()
+        junction.rmdir()
+    subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/j", str(junction), str(target)], check=True)
+    assert junction.is_junction()
+
+    RepoContentProcessor(repo, output).process_repo()
+    assert_link_omissions(
+        output, [tracked.relative_to(repo) if git_repo else "linked-dir"],
+        "Junction excluded", b"junction source must stay outside the export",
+    )
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Directory junctions require Windows")

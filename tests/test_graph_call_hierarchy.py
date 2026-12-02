@@ -1,3 +1,8 @@
+import json
+
+from typer.testing import CliRunner
+
+from pyragify.cli import app
 from pyragify.graph import GraphQuery
 from pyragify.processor import FileProcessor
 
@@ -36,6 +41,41 @@ def _build_graph(tmp_path, filename, source):
     processor = FileProcessor(tmp_path, tmp_path / "output", enable_graph=True)
     _, _, graph = processor.chunk_file(sample_file, include_graph=True)
     return graph
+
+
+def test_cli_call_hierarchy_reports_function_module_and_class_callers(tmp_path):
+    graph = _build_graph(
+        tmp_path, "app.py",
+        "def target():\n"
+        "    pass\n"
+        "target()\n"
+        "class Owner:\n"
+        "    target()\n"
+        "def caller():\n"
+        "    target()\n",
+    )
+    path = tmp_path / "graph.json"
+    path.write_text(json.dumps(graph.to_dict()), encoding="utf-8")
+    args = ["query-graph", "--graph-path", str(path), "--command", "hierarchy", "--entity", "target"]
+    runner = CliRunner()
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == {
+        "function": "target",
+        "locations": [{"file": "app.py", "line": 1}],
+        "callers": [
+            {"name": "<module>", "file": "app.py", "line": 3},
+            {"name": "Owner", "file": "app.py", "line": 5},
+            {"name": "caller", "file": "app.py", "line": 7},
+        ],
+        "callees": [],
+    }
+
+    result = runner.invoke(app, [*args, "--output-format", "text"])
+    assert result.exit_code == 0, result.output
+    assert "<module> (app.py:3)" in result.stdout
+    assert "Owner (app.py:5)" in result.stdout
+    assert "caller (app.py:7)" in result.stdout
 
 
 def _assert_bar_calls_foo(graph, filename, call_line, scope=""):

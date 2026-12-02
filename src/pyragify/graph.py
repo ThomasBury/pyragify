@@ -1649,14 +1649,9 @@ class GraphQuery:
 
             # Skip the original entity
             if current_id != entity_id:
-                # Calculate relevance score based on depth and relationship type
-                relevance_score = 1.0 / (current_depth + 1)
-                if relationship_types and path and path[-1] not in relationship_types:
-                    relevance_score *= 0.5  # Reduce score for filtered relationships
-
                 context_chunks.append(ContextChunk(
                     node=current_node,
-                    relevance_score=relevance_score,
+                    relevance_score=1.0 / (current_depth + 1),
                     relationship_path=path.copy(),
                     metadata={"depth": current_depth}
                 ))
@@ -1706,13 +1701,15 @@ class GraphQuery:
 
         # Find callers and callees
         for node in function_nodes:
-            # Find callers (functions that call this function)
+            # Find the execution scopes that call this function.
             for edge in self.graph.edges:
                 if edge.target == node.id and edge.type == "calls":
                     caller_node = self.graph.nodes.get(edge.source)
-                    if caller_node and is_function_like_node(caller_node):
+                    if caller_node and (
+                        caller_node.type in {"file", "class"} or is_function_like_node(caller_node)
+                    ):
                         hierarchy["callers"].append({
-                            "name": caller_node.name,
+                            "name": "<module>" if caller_node.type == "file" else caller_node.name,
                             "file": caller_node.file,
                             "line": edge.metadata.get("line")
                         })

@@ -29,13 +29,13 @@ Review the selected source for secrets before sharing.
 
 Python **3.12** is required (`>=3.12,<3.13`). Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/), then install
-Pyragify in a virtual environment using the GitHub release wheel:
+Pyragify from PyPI in a virtual environment:
 
 ```bash
 uv venv --python 3.12 pyragify-env
 source pyragify-env/bin/activate  # Linux/macOS
 # Windows PowerShell: pyragify-env\Scripts\Activate.ps1
-uv pip install "https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv pip install "pyragify>=0.7.0"
 ```
 
 With the environment activated, replace `./my-project` with your source directory
@@ -85,56 +85,18 @@ you never need to touch them.
 
 ## See it on itself
 
-Here is Pyragify exported from its own repository: 58 files, 54,653 words.
-From a checkout with the dev environment installed, reproduce it with:
+From a checkout with the dev environment installed, export Pyragify itself.
 
 ```bash
 uv run pyragify process-repo --config-file config.yaml
 ```
 
-Excerpt from `output/index.md` (file list trimmed):
-
-```markdown
-## Files
-
-- [&quot;config.yaml&quot;](other/chunk_0.md#source-636f6e6669672e79616d6c) — lines 1-23; MD5 fc16223aefba5147271532375495161b
-- [&quot;src/pyragify/cli.py&quot;](python/chunk_0.md#source-7372632f70797261676966792f636c692e7079) — lines 1-336; MD5 bf2855526380de07004c865f724646af
-- [&quot;src/pyragify/processor.py&quot;](python/chunk_0.md#source-7372632f70797261676966792f70726f636573736f722e7079) — lines 1-1490; MD5 4649437bc1a141f559a3c3b03d126151
-- [&quot;tests/test_processor.py&quot;](python/chunk_0.md#source-74657374732f746573745f70726f636573736f722e7079) — lines 1-310; MD5 df1596575d7df4647a225514daf1621b
-…
-
-## Omissions
-
-- &quot;output/&quot;: Generated output directory
-- &quot;.git&quot;: Git repository metadata
-- &quot;.venv/&quot;: Git ignore rule (directory entries cover descendants)
-- &quot;dist/&quot;: Git ignore rule (directory entries cover descendants)
-- &quot;chat_code_base.png&quot;: Skipped by pattern or size
-- &quot;uv.lock&quot;: Skipped by pattern or size
-…
-```
-
-Follow the `config.yaml` link to its complete source block in
-`output/other/chunk_0.md`. These selected fields from `output/metadata.json`
-identify the same file:
-
-```json
-{
-    "path": "config.yaml",
-    "hash": "fc16223aefba5147271532375495161b",
-    "output": {
-        "part": "other/chunk_0.md",
-        "start_byte": 4136,
-        "end_byte": 4692
-    }
-}
-```
-
-Bytes `[4136:4692]` of the Markdown part are exactly the bytes of `config.yaml`.
-Hashes and byte ranges are a snapshot of this export; they change when the
-sources change. See [Pyragify on itself](https://thomasbury.github.io/pyragify/getting-started/quick-start/#pyragify-on-itself)
-for the full source block, or the
-[minimal sandboxed example](https://thomasbury.github.io/pyragify/getting-started/quick-start/#reproduce-the-example).
+Open `output/index.md` and follow the `config.yaml` link. In the live
+`output/metadata.json`, find `config.yaml` under `processed_files`.
+Read bytes `[start_byte:end_byte]` from its `output.part` to recover the exact
+source. Check `skipped_files` for omission reasons. The
+[Quick Start fixture](https://thomasbury.github.io/pyragify/getting-started/quick-start/#reproduce-the-example)
+shows a complete source block and its reproducible byte offsets.
 
 ## Use with an agent
 
@@ -143,7 +105,7 @@ Install Pyragify in the **consuming project's Python 3.12 environment** so
 skills. From that project's root, install Pyragify and both skills:
 
 ```bash
-uv add --dev "pyragify[graph] @ https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv add --dev "pyragify[graph]>=0.7.0"
 uvx library-skills install --skill pyragify-export --skill pyragify-graph
 uvx library-skills list --installed
 ```
