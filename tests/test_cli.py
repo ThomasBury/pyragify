@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from pyragify.cli import app
@@ -201,7 +202,7 @@ def test_explicit_unsupported_graph_options_preserve_handoff(tmp_path, monkeypat
     app_py.write_text("def changed(): pass\n", encoding="utf-8")
     result = runner.invoke(app, [*args, flag, value])
     assert result.exit_code == 2, result.output
-    assert flag in result.output
+    assert flag in unstyle(result.output)
     assert {path: path.read_bytes() for path in export.rglob("*") if path.is_file()} == before
 
 
