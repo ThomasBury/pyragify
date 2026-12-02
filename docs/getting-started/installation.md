@@ -14,6 +14,9 @@ same range while testing and releases target that interpreter.
 
 ## Installation Methods
 
+The PyPI and direct-download commands require the published 0.7.0 artifacts.
+While publication is pending, [install from source](#from-source).
+
 ### From PyPI with uv (recommended)
 
 Use [uv](https://docs.astral.sh/uv/pip/environments/) to create and activate a
@@ -46,9 +49,9 @@ pyragify --help
 
 ### Direct download from GitHub
 
-The [GitHub release](https://github.com/ThomasBury/pyragify/releases/tag/0.7.0)
-offers the same wheel and source archive as PyPI. Download the wheel and
-install it in the activated Python 3.12 environment.
+Once published, the [GitHub release](https://github.com/ThomasBury/pyragify/releases/tag/0.7.0)
+offers the same wheel and source archive as PyPI. Download the wheel and install
+it in the activated Python 3.12 environment.
 
 ```bash
 uv pip install ./pyragify-0.7.0-py3-none-any.whl
@@ -84,15 +87,23 @@ uvx library-skills install --skill pyragify-export --skill pyragify-graph
 uvx library-skills scan --json
 ```
 
-For the export skill alone, drop `[graph]` from the install command and select
-only `pyragify-export` in the Library Skills command.
+While 0.7.0 is awaiting publication, clone Pyragify next to the consuming
+project and use this command from the consuming project in place of the PyPI
+`uv add` command:
 
-If you previously used `uv add` with a GitHub wheel URL, remove the
-`pyragify = { url = "..." }` entry from `[tool.uv.sources]` in your
-`pyproject.toml`. Then run the PyPI `uv add` command above to update the
-dependency, lockfile, and environment. Use the same dependency group, extras,
-and Python marker as appropriate for your project. Check that the Pyragify
-entry in `uv.lock` points to the PyPI registry.
+```bash
+uv add --dev --extra graph --editable ../pyragify
+```
+
+For the export skill alone, omit `[graph]` or `--extra graph` from the install
+command and select only `pyragify-export` in the Library Skills command.
+
+To move from a GitHub wheel URL or an editable checkout to PyPI, remove the
+`pyragify` entry from `[tool.uv.sources]` in your `pyproject.toml`. Then run the
+PyPI `uv add` command above to update the dependency, lockfile, and environment.
+Use the same dependency group, extras, and Python marker as appropriate for
+your project. Check that the Pyragify entry in `uv.lock` points to the PyPI
+registry.
 
 The `uv add` command assumes the consuming project's declared `requires-python` is
 `>=3.12,<3.13`. uv resolves against that entire range, not just the interpreter

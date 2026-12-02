@@ -29,7 +29,7 @@ Review the selected source for secrets before sharing.
 
 Python **3.12** is required (`>=3.12,<3.13`). Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/), then install
-Pyragify from PyPI in a virtual environment:
+the published Pyragify package from PyPI in a virtual environment:
 
 ```bash
 uv venv --python 3.12 pyragify-env
@@ -38,8 +38,11 @@ source pyragify-env/bin/activate  # Linux/macOS
 uv pip install "pyragify>=0.7.0"
 ```
 
-With the environment activated, replace `./my-project` with your source directory
-and export it to a dedicated output directory:
+While 0.7.0 is awaiting publication, run `uv sync --locked --no-dev` from a
+Pyragify source checkout and invoke the CLI as `uv run --no-dev pyragify`.
+
+Replace `./my-project` with your source directory and export it to a dedicated
+output directory:
 
 ```bash
 pyragify process-repo --repo-path ./my-project --output-dir ./output --no-enable-graph
@@ -110,6 +113,10 @@ uvx library-skills install --skill pyragify-export --skill pyragify-graph
 uvx library-skills list --installed
 ```
 
+While 0.7.0 is awaiting publication, use
+`uv add --dev --extra graph --editable ../pyragify` from the consuming project
+to install a neighboring Pyragify checkout. The skill commands are the same.
+
 This example assumes the project's declared `requires-python` range is
 `>=3.12,<3.13` and its environment uses Python 3.12. If prompted for an
 installation target, accept Agents (`.agents/skills`). In an agent that loads
@@ -123,8 +130,8 @@ that directory, try one of these requests:
 Replace `hello_world` with a function in your repository. See the
 [agent installation guide](https://thomasbury.github.io/pyragify/getting-started/installation/#agent-skills)
 for broader Python compatibility, installation targets, and upgrades.
-For the export skill alone, drop `[graph]` from the install command and
-select only `pyragify-export`.
+For the export skill alone, omit `[graph]` or `--extra graph` from the install
+command and select only `pyragify-export`.
 
 ## Good to know
 
