@@ -41,12 +41,15 @@ Markdown framing. An oversized source block or index fails the export; increase
 the limit or deliberately narrow selection. `max_file_size` instead excludes
 oversized inputs and records the omission.
 
-Selection applies Git discovery/ignore rules when available, root and nested
-`.gitignore`, root `.dockerignore`, built-in and configured skip patterns,
-directory exclusions, size limits, and binary filtering. Symlinks, generated
-output, and repository metadata are excluded. Submodules and nested untracked
-repositories are not recursively exported. The fallback directory walk does not
-use global Git ignores or `.git/info/exclude`. Filters do not detect secrets:
+Use Git on `PATH` for worktree exports. A worktree marker or explicit `GIT_DIR`
+requires successful Git discovery. If discovery fails, preserve the previous
+handoff and fix the Git error before retrying. Plain directories use filesystem
+discovery. Subdirectory exports apply ancestor `.gitignore` rules up to the
+validated Git worktree root, including for tracked files.
+
+Selection also applies the source root's `.dockerignore`, configured exclusions,
+size limits, and binary filtering. Inspect omissions for missing tracked paths,
+special files, symlinks, and excluded subtrees. Filters do not detect secrets:
 inspect the result before sharing it.
 
 Open `pyragify-output/index.md`, follow its source links, and review omissions.

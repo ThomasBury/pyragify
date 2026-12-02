@@ -35,6 +35,9 @@ Configuration values apply first; supplied CLI options override them. If the
 config file is missing, provide `--repo-path`. There are no `PYRAGIFY_*`
 environment overrides or alternate configuration filename searches.
 
+Git discovery must succeed for a worktree or explicit `GIT_DIR`. A failure
+leaves the previous export intact. Plain directories use filesystem discovery.
+
 See [Configuration](../getting-started/configuration.md) for output boundaries,
 ignore behavior, cache recovery, and failed-write handling.
 
@@ -46,13 +49,18 @@ pyragify query-graph --graph-path output/graphs/repository_graph.json --command 
 
 | Option | Behavior |
 | --- | --- |
-| `--graph-path PATH` | JSON input; otherwise uses the configured graph directory or `output/graphs/repository_graph.json` |
-| `--config-file PATH` | YAML for the default graph path; defaults to `config.yaml` |
+| `--graph-path PATH` | Explicit graph JSON; otherwise use the current export's manifest |
+| `--config-file PATH` | YAML for the output directory and legacy graph lookup; defaults to `config.yaml` |
 | `--command TEXT` | Required: `stats`, `related`, `hierarchy`, `dependencies`, or `search` |
 | `--entity TEXT` | Node ID for related context; function name or qualified ID for hierarchy; file path for dependencies |
 | `--depth INTEGER` | Related-context traversal depth; default 2 |
 | `--pattern TEXT` | Regular expression for search |
 | `--output-format TEXT` | `json` by default; use `text` for readable output |
+
+Implicit queries look for `metadata.json` in the configured `output_dir`. If
+the current export has no graph, the query exits with an error. When there is no
+manifest, the configured graph directory or `output/graphs/repository_graph.json`
+is used.
 
 ```bash
 pyragify query-graph --command hierarchy --entity A.run

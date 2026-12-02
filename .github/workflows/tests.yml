@@ -51,8 +51,15 @@ jobs:
       - name: Install the project
         run: uv sync --locked --python 3.12 --group dev
 
-      - name: Test export reruns and junction handling
+      - name: Test Git discovery, export reruns, and junction handling
         run: >-
           uv run --locked pytest
           tests/test_handoff.py::test_export_rerun_removes_owned_legacy_text_parts
           tests/test_export_safety.py::test_junction_cannot_redirect_legacy_artifact_cleanup
+          tests/test_export_safety.py::test_plain_directory_does_not_need_git
+          tests/test_export_safety.py::test_git_discovery_from_source_subdirectory
+          tests/test_export_safety.py::test_subdirectory_cannot_reinclude_files_from_ignored_parent
+          tests/test_export_safety.py::test_git_discovery_with_explicit_worktree
+          tests/test_export_safety.py::test_damaged_git_worktree_preserves_bundle
+          tests/test_export_safety.py::test_git_command_failure_preserves_bundle
+          tests/test_export_safety.py::test_deleted_tracked_file_is_an_omission

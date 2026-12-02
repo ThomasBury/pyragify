@@ -44,3 +44,40 @@ locate files in the bundle. For this small fixture, that structure came with
 3.6 times the prompt bytes and did not improve the scores. The comparison
 covers one fixture and one response per condition. It leaves file-upload
 behavior, NotebookLM retrieval, and larger repositories unmeasured.
+
+## Detecting omitted context locally
+
+A recipient with only a handoff can check whether a missing file was excluded
+and why. We tested this on snapshots of two real Python repositories, with
+three deliberate omissions added to each. The baseline bundled the same
+retained source bytes under `### File: <path>` headings. We verified every
+Pyragify byte range and MD5 against the original file.
+
+| Repository snapshot | Retained files | Retained bytes | Paths and reasons found in Pyragify | Paths and reasons found in the baseline |
+| --- | ---: | ---: | ---: | ---: |
+| [Pyragify `38952ee`](https://github.com/ThomasBury/pyragify/tree/38952ee2d83a26276c496a3303d0ebf576e2a713) | 63 | 696,626 | 3/3 | 0/3 |
+| [Click 8.3.0](https://github.com/pallets/click/tree/00fadb8904387158ce6e9aa1573be770446895c1) | 137 | 1,102,392 | 3/3 | 0/3 |
+
+The three cases were a deleted tracked file (`handoff-retired.yaml`), a local
+file covered by `.git/info/exclude` (`handoff-local.yaml`), and a file excluded
+by `--skip-patterns handoff-private.yaml`. We counted a case when the
+recipient's artifacts gave both the path and its reason. Pyragify reported
+each case in `index.md` and `metadata.json`. The Markdown parts, index, and
+manifest together used 8% more bytes than the baseline for Pyragify and 11%
+more for Click. The result measures omission visibility from the artifacts alone.
+
+To reproduce, extract each pinned revision with `git archive` into a fresh
+directory, run `git init` and `git add -f .`, then add the three files above.
+Stage and delete `handoff-retired.yaml`, and list `handoff-local.yaml` in
+`.git/info/exclude`. From outside the fixture, run:
+
+```bash
+pyragify process-repo --config-file absent.yaml --repo-path ./fixture \
+  --output-dir ./handoff --no-enable-graph --max-words 500000 \
+  --skip-patterns handoff-private.yaml
+```
+
+For the baseline, concatenate each retained file's exact bytes, prefixed with
+its filename heading and followed by two newlines. Use
+`metadata.json`'s `processed_files` to match selection and order. Compare
+the three omissions using only the resulting artifacts.

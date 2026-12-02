@@ -134,6 +134,34 @@ def other(A):
     }
 
 
+@pytest.mark.parametrize("decorator", ["staticmethod", "builtins.staticmethod", "static"])
+def test_static_method_receivers_stay_unresolved_after_reload(tmp_path, decorator):
+    graph = build(tmp_path, f"""import builtins
+from builtins import staticmethod as static
+
+class Handler:
+    def finish(self): pass
+    def instance(self):
+        return self.finish()
+    @classmethod
+    def class_method(cls):
+        return cls.finish()
+    @{decorator}
+    def run(self):
+        return self.finish()
+    @{decorator}
+    async def run_async(cls):
+        return cls.finish()
+""")
+    reloaded = KnowledgeGraph.from_dict(json.loads(json.dumps(graph.to_dict())))
+    assert calls(reloaded) == {
+        ("app.py::Handler.instance", "app.py::Handler.finish"),
+        ("app.py::Handler.class_method", "app.py::Handler.finish"),
+        ("app.py::Handler.run", "method::self.finish"),
+        ("app.py::Handler.run_async", "method::cls.finish"),
+    }
+
+
 def test_lambda_and_comprehension_parameters_do_not_leak(tmp_path):
     graph = build(tmp_path, """def run(): pass
 def caller():
@@ -223,7 +251,7 @@ def test_scope_graph_survives_reload_cache_reuse_and_old_cache_rebuild(tmp_path,
     assert check_handoff(repo, output)["reused_files"] == ["app.py"]
     cache_path = output / ".pyragify-cache.json"
     cache = json.loads(cache_path.read_text())
-    cache["version"] = 5
+    cache["version"] = 10
     cache["files"]["app.py"]["graph"]["edges"] = []
     cache_path.write_text(json.dumps(cache))
     rebuilt = RepoContentProcessor(repo, output, enable_graph=True)

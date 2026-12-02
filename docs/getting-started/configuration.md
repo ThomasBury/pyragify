@@ -69,19 +69,20 @@ symlinks are rejected. Relative graph output paths are resolved under
 excluded from source discovery.
 
 In a Git working tree, discovery uses Git's tracked and untracked file list with
-standard ignore rules. Nested `.gitignore` rules, configured skip patterns,
-root `.dockerignore`, size limits, and binary filtering also apply. File and
-directory symlinks are excluded. Git submodules and nested untracked repositories
-are not recursively exported.
+standard ignore rules. A worktree marker or explicit `GIT_DIR` requires Git to
+succeed. If discovery fails, the command exits with an error and keeps the
+previous handoff intact. For a subdirectory export, `.gitignore` rules also
+apply to tracked paths from the worktree root down to their own directory.
 
-For a plain directory, or after a warning when Git discovery fails, Pyragify
-walks directories without following symlinks,
-honors root and nested `.gitignore` files, and prunes ignored directories before
-reading their children. Git global ignores and `.git/info/exclude` are not used
-in this fallback. Pruned directories are recorded as directory exclusions rather
-than a list of every file beneath them. Git-ignored paths are recorded from Git, using compact directory entries that
-cover their descendants. The index and manifest also record generated-output
-directories and repository metadata as omissions.
+For a plain directory, Pyragify walks the filesystem, applies root and nested
+`.gitignore` rules, and prunes ignored directories before reading their
+children. Both modes also apply configured skip patterns, the source root's
+`.dockerignore`, size limits, and binary filtering. Selection excludes symlinks
+and junctions and stops at Git submodule boundaries.
+
+The index and manifest record exclusions and omissions, including absent tracked
+paths and discovered special files such as named pipes. An omitted directory
+entry covers its descendants.
 Inspect the selected source before sharing it.
 
 Files containing NUL bytes are skipped as binary. After selection filters,
