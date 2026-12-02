@@ -5,6 +5,27 @@ All notable changes to Pyragify will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] — 2026-12-02
+
+### Changed
+
+- Require successful Git discovery for worktree exports and exports with an
+  explicit `GIT_DIR`. Discovery errors preserve the previous handoff. Plain
+  directories still use filesystem discovery.
+- Locate the current graph through the handoff manifest for implicit queries.
+  A source-only handoff reports that it has no graph. Explicit graph paths and
+  legacy lookup without a manifest remain available.
+- Assemble Markdown parts in byte buffers while preserving source bytes and
+  manifest offsets.
+- Document how handoff recipients can identify omitted paths locally.
+
+### Fixed
+
+- Apply ancestor `.gitignore` rules to tracked paths in subdirectory exports.
+  Record missing tracked paths and discovered special files as omissions.
+- Keep `self` and `cls` calls in Python static methods unresolved. Rebuild
+  older cached records so they pick up the corrected graph edges.
+
 ## [0.6.0] — 2026-11-20
 
 - Fall back to directory walking with a warning when Git discovery fails.
