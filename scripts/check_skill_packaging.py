@@ -1,9 +1,11 @@
 """Build and exercise bundled skills in temporary Python 3.12 consumer projects.
 
 Run with: uv run --locked python scripts/check_skill_packaging.py
+Pass --artifacts DIR to check an existing wheel and sdist.
 Requires network/cache access for builds, dependencies, and Library Skills 0.0.19.
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -107,14 +109,40 @@ def check_consumer(consumer, package, version, expected, *, editable=False):
     )
     run("uv", "add", "--dev", *(["--editable"] if editable else []), str(package), cwd=consumer)
     run("uv", "run", "python", "-c",
-        "from importlib.util import find_spec; "
-        "assert all(find_spec(name) is None for name in ('tree_sitter', 'detect_secrets'))",
+        "from importlib.metadata import distributions; "
+        "names = {dist.metadata['Name'].lower().replace('_', '-') for dist in distributions()}; "
+        "assert not any(name.startswith('tree-sitter') or name == 'detect-secrets' for name in names)",
         cwd=consumer)
     base_repo = consumer / "base-repo"
     base_repo.mkdir()
-    (base_repo / "app.js").write_text("function run() {}\n", encoding="utf-8")
-    run("uv", "run", "pyragify", "process-repo", "--repo-path", "base-repo", cwd=consumer)
+    app_js = base_repo / "app.js"
+    app_js.write_text("function run() {}\n", encoding="utf-8")
+    export = ("uv", "run", "pyragify", "process-repo", "--repo-path", "base-repo")
+    run(*export, cwd=consumer)
     assert (consumer / "output/javascript/chunk_0.md").is_file()
+    before = {path: path.read_bytes() for path in (consumer / "output").rglob("*") if path.is_file()}
+
+    app_js.write_bytes(b"bad UTF-8: \xff")
+    try:
+        run(*export, cwd=consumer)
+    except RuntimeError as error:
+        assert "app.js" in str(error) and "utf-8" in str(error)
+    else:
+        raise AssertionError("Invalid UTF-8 unexpectedly allowed publication")
+    assert {path: path.read_bytes() for path in (consumer / "output").rglob("*") if path.is_file()} == before
+
+    app_js.write_text("function changed() {}\n", encoding="utf-8")
+    marker = base_repo / ".git"
+    marker.write_text("gitdir: ../missing-git-dir\n", encoding="utf-8")
+    try:
+        run(*export, cwd=consumer)
+    except RuntimeError as error:
+        assert "git rev-parse --show-toplevel failed" in str(error)
+    else:
+        raise AssertionError("Broken Git discovery unexpectedly allowed publication")
+    assert {path: path.read_bytes() for path in (consumer / "output").rglob("*") if path.is_file()} == before
+    marker.unlink()
+
     (consumer / "existing.json").write_text('{"nodes": {}, "edges": []}', encoding="utf-8")
     stats = run("uv", "run", "pyragify", "query-graph", "--graph-path", "existing.json",
                 "--command", "stats", cwd=consumer)
@@ -128,8 +156,9 @@ def check_consumer(consumer, package, version, expected, *, editable=False):
         else:
             raise AssertionError(f"{option} unexpectedly succeeded in a base install")
 
-    run("uv", "add", "--dev", "--extra", "graph", *(["--editable"] if editable else []),
+    run("uv", "add", "--dev", "--extra", "graph", "--extra", "scan", *(["--editable"] if editable else []),
         str(package), cwd=consumer)
+    run(*export, "--scan-secrets", cwd=consumer)
     scan = json.loads(run(*LIBRARY_SKILLS, "scan", "--json", cwd=consumer))
     assert Path(scan["target_environment"]).resolve() == (consumer / ".venv").resolve(), scan
     skills = {item["name"]: item for item in scan["skills"] if item["package"] == "pyragify"}
@@ -163,6 +192,9 @@ def check_consumer(consumer, package, version, expected, *, editable=False):
 
 def main():
     """Check checkout discovery and test all supported local package sources."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifacts", type=Path, help="directory with the wheel and sdist to smoke-test")
+    args = parser.parse_args()
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     checkout = json.loads(run(*LIBRARY_SKILLS, "scan", "--all", "--json", cwd=ROOT))
     assert {item["name"]: item["version"] for item in checkout["skills"]
@@ -172,10 +204,11 @@ def main():
                 for name in NAMES}
     with tempfile.TemporaryDirectory(prefix="pyragify-skills-") as directory:
         temporary = Path(directory).resolve()
-        artifacts = temporary / "dist"
-        run("uv", "build", "--out-dir", str(artifacts), cwd=ROOT)
-        wheel, = artifacts.glob("*.whl")
-        sdist, = artifacts.glob("*.tar.gz")
+        artifacts = args.artifacts.resolve() if args.artifacts else temporary / "dist"
+        if args.artifacts is None:
+            run("uv", "build", "--out-dir", str(artifacts), cwd=ROOT)
+        wheel = artifacts / f"pyragify-{version}-py3-none-any.whl"
+        sdist = artifacts / f"pyragify-{version}.tar.gz"
         check_archive(wheel, expected)
         check_archive(sdist, expected)
         print("Verified wheel and source archive contents", flush=True)

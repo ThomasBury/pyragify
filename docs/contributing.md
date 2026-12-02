@@ -305,6 +305,10 @@ and dependency and call tests in
 Test both the extracted relationships and complete source retention; parser
 failures must not remove source from the handoff.
 
+Before expanding the experimental graph, measure its caller results against a
+simple search on a pinned real repository. Verify the expected call sites
+against the source.
+
 ## Performance Optimization
 
 ### Profiling Code
@@ -345,14 +349,29 @@ Pyragify uses [semantic versioning](https://semver.org/):
 
 ### Creating a Release
 
-1. Update version in `pyproject.toml`
-2. Update `docs/changelog.md`
-3. Create and push the Git tag using the version number, such as `0.5.3`.
-4. Run `uv build` from a clean checkout of the tagged commit.
-5. Create the GitHub release and attach the installable wheel
-   `dist/pyragify-<version>-py3-none-any.whl` and source archive
-   `dist/pyragify-<version>.tar.gz`.
-6. Publish to the package index separately, if intended.
+1. Update the version in `pyproject.toml`, refresh `uv.lock`, and update
+   `docs/changelog.md`. Confirm that neither PyPI nor GitHub Releases has
+   published that version and that the Git tag is available.
+2. On the final reviewed commit, require the full Linux suite, strict MkDocs
+   build, wheel and sdist packaging and bundled-skill checks, and the targeted
+   Windows export job.
+3. After merge and separate publication authorization, verify that the reviewed
+   release commit is on the target branch. Check it out in a clean tree, tag
+   it with the plain version number, such as `0.7.0`, and verify the tag on
+   GitHub. If the merge changes the release commit, verify review and checks
+   on the new commit first.
+4. Run `uv build --no-sources` once to produce the wheel and sdist in an
+   empty `dist/`. Record the SHA-256 digests of both files. Verify the pair
+   with `uv run --locked python scripts/check_skill_packaging.py --artifacts dist`.
+5. Upload the same wheel and sdist to GitHub Releases and PyPI. Attach
+   `SHA256SUMS` to the GitHub release. Compare the SHA-256 digest of each
+   downloaded file from both channels against the build's digest.
+6. Smoke-test the downloaded artifacts in fresh Python 3.12 environments with
+   the packaging script. It checks that base installs have no Tree-sitter
+   packages, both extras and both skills work, and broken Git discovery and
+   invalid UTF-8 leave a previous handoff intact. Also verify the documented
+   PyPI CLI and agent install commands resolve to the new release. The release
+   is complete once both channels pass verification.
 
 Pushing a tag does not create a release or publish a package automatically;
 the repository workflows currently run tests and deploy documentation.

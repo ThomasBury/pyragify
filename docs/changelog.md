@@ -17,14 +17,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   legacy lookup without a manifest remain available.
 - Assemble Markdown parts in byte buffers while preserving source bytes and
   manifest offsets.
+- Use file cache version 11. The next export rebuilds records from source if
+  the old cache has a different version, including any cached graph data when
+  graph output is enabled.
+- Use PyPI as the primary installation route. GitHub Releases offers the same
+  wheel and source archive for direct download.
 - Document how handoff recipients can identify omitted paths locally.
 
 ### Fixed
 
 - Apply ancestor `.gitignore` rules to tracked paths in subdirectory exports.
   Record missing tracked paths and discovered special files as omissions.
-- Keep `self` and `cls` calls in Python static methods unresolved. Rebuild
-  older cached records so they pick up the corrected graph edges.
+- Keep `self` and `cls` calls in Python static methods unresolved.
+- Apply verbose logging to the processor during CLI exports. Warm runs report
+  cache reuse on stderr when verbose logging is enabled.
+- Include module-level and class-body callers in graph hierarchy queries. Text
+  output shows each caller's file and call-site line.
+- Record symlink and junction omissions with distinct reasons in the index
+  and manifest, including when a discovered file is under a link.
+- Reject explicit relationship filters and non-JSON graph formats before
+  processing, even for source-only exports.
 
 ## [0.6.0] — 2026-11-20
 

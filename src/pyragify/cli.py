@@ -94,6 +94,11 @@ def process_repo(
         $ pyragify process-repo --config-file custom_config.yaml
     """
 
+    if include_relationships:
+        raise typer.BadParameter("Relationship filtering is unsupported.", param_hint="--include-relationships")
+    if graph_format is not None and graph_format != "json":
+        raise typer.BadParameter("Only JSON graph output is supported.", param_hint="--graph-format")
+
     # Load configuration from YAML
     if config_file.exists():
         config = OmegaConf.load(config_file)
@@ -127,15 +132,10 @@ def process_repo(
         "enabled": enable_graph,
         "output_dir": graph_output_dir,
         "format": graph_format,
-        "relationships": include_relationships,
     }
     for key, value in graph_overrides.items():
         if value is not None:
             config["graph"][key] = value
-
-    if _config_value(config, "verbose", False):
-        logger.setLevel(logging.DEBUG)
-        logger.debug("Verbose mode enabled. Setting logging level to DEBUG.")
 
     # Validate repo_path after config is loaded and merged
     resolved_repo_path = _config_value(config, "repo_path")
@@ -165,6 +165,9 @@ def process_repo(
             processor_kwargs[key] = value
 
     # Initialize and run the processor
+    package_logger = logging.getLogger("pyragify")
+    previous_level = package_logger.level
+    package_logger.setLevel(logging.DEBUG if _config_value(config, "verbose", False) else logging.INFO)
     try:
         processor = RepoContentProcessor(**processor_kwargs)
         processor.process_repo()
@@ -172,6 +175,8 @@ def process_repo(
     except Exception as e:
         typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1)
+    finally:
+        package_logger.setLevel(previous_level)
 
 @app.command()
 def query_graph(
@@ -272,7 +277,12 @@ def query_graph(
             else:
                 typer.echo(f"Call hierarchy for {entity}:")
                 typer.echo(f"  Locations: {results['locations']}")
-                typer.echo(f"  Callers: {[c['name'] for c in results['callers']]}")
+                typer.echo("  Callers:")
+                for caller in results["callers"]:
+                    location = caller["file"]
+                    if caller["line"] is not None:
+                        location = f"{location}:{caller['line']}"
+                    typer.echo(f"    {caller['name']} ({location})")
                 typer.echo(f"  Callees: {results['callees']}")
 
         elif command == "dependencies":

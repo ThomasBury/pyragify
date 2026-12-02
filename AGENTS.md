@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-Core code lives in `src/pyragify/`: `cli.py` exposes the Typer CLI, `processor.py` handles chunking, `graph.py` builds/query relationships, and `utils.py` holds shared helpers. Tests are in `tests/`, currently centered on processor behavior in `tests/test_processor.py`. Documentation is under `docs/`, with API reference pages generated via `scripts/gen_ref_pages.py` and navigation configured in `mkdocs.yml`. Use `config.yaml` as the local entry point for repository-processing settings; treat generated `output/` and `graphs/` artifacts as disposable.
+Core code lives in `src/pyragify/`: `cli.py` exposes the Typer CLI, `processor.py` handles source export, `graph.py` builds and queries relationships, and `utils.py` holds shared helpers. Tests are in `tests/`. They cover CLI options, processor behavior, handoff provenance and export safety, graph extraction and queries, and bundled skills. Documentation is under `docs/`, with API reference pages generated via `scripts/gen_ref_pages.py` and navigation configured in `mkdocs.yml`. Use `config.yaml` as the local entry point for repository-processing settings and treat generated `output/` and `graphs/` artifacts as disposable.
 
 ## Build, Test, and Development Commands
 Use `uv` for local development because the repository includes `uv.lock`.
@@ -10,7 +10,8 @@ Use `uv` for local development because the repository includes `uv.lock`.
 - `uv run pytest` runs the full test suite.
 - `uv run pytest tests/test_processor.py -k markdown` runs a focused test slice while iterating.
 - `uv run mkdocs serve` starts the local documentation site.
-- `uv run mkdocs build` verifies the docs and generated reference pages build cleanly.
+- `uv run --locked --group docs mkdocs build --strict` verifies the docs and generated reference pages build cleanly.
+- `uv run --locked python scripts/check_skill_packaging.py` checks wheel, sdist, and bundled skill installation.
 - `uv run pyragify process-repo --config-file config.yaml` exercises the CLI against the sample config.
 
 ## Coding Style & Naming Conventions

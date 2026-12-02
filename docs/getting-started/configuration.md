@@ -35,7 +35,9 @@ graph:
 
 Relationship filtering, compression, and configuration switches for graph
 resolution, validation, repair, or traversal depth are not implemented.
-Graph-enabled processing rejects unsupported settings instead of ignoring them.
+Source-only processing leaves graph settings in YAML dormant. Graph-enabled
+processing rejects unsupported settings. On the command line,
+`--include-relationships` and non-JSON `--graph-format` values fail in either mode.
 Use `query-graph --depth` to control related-context traversal.
 
 ## Command-line overrides
@@ -81,8 +83,9 @@ children. Both modes also apply configured skip patterns, the source root's
 and junctions and stops at Git submodule boundaries.
 
 The index and manifest record exclusions and omissions, including absent tracked
-paths and discovered special files such as named pipes. An omitted directory
-entry covers its descendants.
+paths and discovered special files such as named pipes. Link omissions appear as
+`Symlink excluded` or `Junction excluded`, including for paths with a linked
+ancestor. An omitted directory entry covers its descendants.
 Inspect the selected source before sharing it.
 
 Files containing NUL bytes are skipped as binary. After selection filters,
@@ -91,13 +94,37 @@ the source path and aborts publication. Convert legacy text to UTF-8, or add
 its path to `skip_patterns` (for example, `["legacy/*.txt"]`) or pass
 `--skip-patterns 'legacy/*.txt'` to intentionally exclude it.
 
+### Troubleshoot Git discovery
+
+```bash
+git -C <source> rev-parse --show-toplevel
+```
+
+Replace `<source>` with the source directory. If this reports an unexpected
+root, inspect that directory for a `.git` marker. If Git itself errors, check for a
+`.git` directory or file in the source and its parents. A damaged marker can
+make Pyragify stop the export. An explicit `GIT_DIR` can also direct discovery.
+
+If you know the source is a plain directory such as
+`/work/scratch/plain-source` and found an unrelated marker in
+`/work/scratch`, stop discovery at that parent for this export:
+
+```bash
+GIT_CEILING_DIRECTORIES=/work/scratch pyragify process-repo \
+  --repo-path /work/scratch/plain-source --output-dir ./output
+```
+
+Use the absolute path of the ancestor as the ceiling. This Bash assignment
+applies to a single command and still allows discovery of a marker inside the
+source or below the ceiling. An explicit `GIT_DIR` takes precedence.
+
 ## Scan for potential secrets
 
 Install the optional scanner, then enable it with `--scan-secrets` or
 `scan_secrets: true` in YAML.
 
 ```bash
-uv pip install "pyragify[scan] @ https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv pip install "pyragify[scan]>=0.7.0"
 pyragify process-repo --repo-path ./my-project --scan-secrets
 ```
 

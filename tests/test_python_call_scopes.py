@@ -95,7 +95,7 @@ class A:
         ("app.py::A.method", "app.py::run"),
     }
     assert {item["name"] for item in GraphQuery(graph).get_call_hierarchy("run")["callers"]} == {
-        "top", "outer", "inner", "method"}
+        "<module>", "top", "outer", "inner", "A", "method"}
 
 
 def test_same_line_calls_and_definition_have_source_columns(tmp_path):

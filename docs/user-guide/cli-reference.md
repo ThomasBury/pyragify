@@ -18,12 +18,12 @@ pyragify process-repo --repo-path ./my-project --output-dir ./output
 | `--max-file-size INTEGER` | Maximum source file size in bytes; default 10485760 |
 | `--skip-patterns TEXT` | Override configured skip patterns; repeat for multiple patterns |
 | `--skip-dirs TEXT` | Override skipped directory names; repeat for multiple names |
-| `--verbose` / `--no-verbose` | Override verbose logging |
+| `--verbose` / `--no-verbose` | Override YAML verbosity for stderr diagnostics |
 | `--enable-graph` / `--no-enable-graph` | Override experimental graph building; building requires `pyragify[graph]` |
 | `--scan-secrets` / `--no-scan-secrets` | Override the optional pre-publication scan, which requires `pyragify[scan]` |
 | `--graph-output-dir PATH` | Graph output directory; relative paths are under text output |
-| `--graph-format TEXT` | Only `json` is supported |
-| `--include-relationships TEXT` | Unsupported; graph-enabled processing rejects filtering |
+| `--graph-format TEXT` | Accepts `json` in either processing mode |
+| `--include-relationships TEXT` | Rejected in either processing mode |
 
 ```bash
 pyragify process-repo --config-file my-config.yaml \

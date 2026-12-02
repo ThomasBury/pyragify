@@ -14,10 +14,14 @@ same range while testing and releases target that interpreter.
 
 ## Installation Methods
 
-### Method 1: GitHub release wheel with uv (recommended)
+The PyPI and direct-download commands require the published 0.7.0 artifacts.
+While publication is pending, [install from source](#from-source).
+
+### From PyPI with uv (recommended)
 
 Use [uv](https://docs.astral.sh/uv/pip/environments/) to create and activate a
-Python 3.12 virtual environment, then install the Pyragify release wheel:
+Python 3.12 virtual environment, then install Pyragify from
+[PyPI](https://pypi.org/project/pyragify/).
 
 ```bash
 # Install uv if you don't have it
@@ -26,11 +30,11 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv venv --python 3.12 pyragify-env
 source pyragify-env/bin/activate  # Linux/macOS
 # Windows PowerShell: pyragify-env\Scripts\Activate.ps1
-uv pip install "https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv pip install "pyragify>=0.7.0"
 pyragify --help
 ```
 
-### Method 2: GitHub release wheel with pip
+### From PyPI with pip
 
 With Python 3.12 installed:
 
@@ -39,11 +43,21 @@ python3.12 -m venv pyragify-env  # Linux/macOS
 # Windows: py -3.12 -m venv pyragify-env
 source pyragify-env/bin/activate  # Linux/macOS
 # Windows PowerShell: pyragify-env\Scripts\Activate.ps1
-python -m pip install "https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+python -m pip install "pyragify>=0.7.0"
 pyragify --help
 ```
 
-### Method 3: From Source
+### Direct download from GitHub
+
+Once published, the [GitHub release](https://github.com/ThomasBury/pyragify/releases/tag/0.7.0)
+offers the same wheel and source archive as PyPI. Download the wheel and install
+it in the activated Python 3.12 environment.
+
+```bash
+uv pip install ./pyragify-0.7.0-py3-none-any.whl
+```
+
+### From source
 
 If you want to install from source (for development or the latest features):
 
@@ -64,18 +78,32 @@ python -m pip install -e .
 Pyragify bundles two self-contained skills:
 `pyragify-export` covers source-only exports and manifest inspection;
 `pyragify-graph` covers experimental graph export and queries with source checks.
-From a consuming project using Python 3.12, install the release wheel with
+From a consuming project using Python 3.12, install from PyPI with
 the graph extra, then install both skills:
 
 ```bash
-uv add --dev "pyragify[graph] @ https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv add --dev "pyragify[graph]>=0.7.0"
 uvx library-skills install --skill pyragify-export --skill pyragify-graph
 uvx library-skills scan --json
 ```
 
-For the export skill alone, drop `[graph]` from the install command and select
-only `pyragify-export` in the Library Skills command. uv records the wheel URL
-in `[tool.uv.sources]`. Run `uv add` with a newer wheel URL when upgrading.
+While 0.7.0 is awaiting publication, clone Pyragify next to the consuming
+project and use this command from the consuming project in place of the PyPI
+`uv add` command:
+
+```bash
+uv add --dev --extra graph --editable ../pyragify
+```
+
+For the export skill alone, omit `[graph]` or `--extra graph` from the install
+command and select only `pyragify-export` in the Library Skills command.
+
+To move from a GitHub wheel URL or an editable checkout to PyPI, remove the
+`pyragify` entry from `[tool.uv.sources]` in your `pyproject.toml`. Then run the
+PyPI `uv add` command above to update the dependency, lockfile, and environment.
+Use the same dependency group, extras, and Python marker as appropriate for
+your project. Check that the Pyragify entry in `uv.lock` points to the PyPI
+registry.
 
 The `uv add` command assumes the consuming project's declared `requires-python` is
 `>=3.12,<3.13`. uv resolves against that entire range, not just the interpreter
@@ -195,7 +223,7 @@ The base installation supports source export and queries against existing
 graph JSON.
 
 ```bash
-uv pip install "pyragify[graph] @ https://github.com/ThomasBury/pyragify/releases/download/0.6.0/pyragify-0.6.0-py3-none-any.whl"
+uv pip install "pyragify[graph]>=0.7.0"
 ```
 
 For a source checkout, the locked development group includes both the graph
@@ -221,7 +249,7 @@ uv sync --locked --group dev --group docs
 #### Permission Errors
 
 Create the virtual environment in a directory you own, activate it, and rerun
-the release-wheel installation above. `uv pip install` needs an environment;
+the installation above. `uv pip install` needs an environment;
 it does not create one automatically.
 
 #### Python Version Issues

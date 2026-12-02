@@ -20,10 +20,10 @@ C++ class queries run only for C++ files. Dependency query failures are
 logged as warnings. Syntax errors and extraction failures can leave an incomplete
 graph, while the source export retains the complete file.
 
-Cache version 10 rebuilds records written by version 9 or earlier on the next
-export. Grammar upgrades can change extracted relationships. Syntax support is bounded
-by each pinned grammar, especially TypeScript; JavaScript resource-declaration
-support does not imply TypeScript support.
+See the [0.7.0 changelog](../changelog.md#070-2026-12-02) for the cache rebuild
+on upgrade. Grammar upgrades can change extracted relationships. Syntax support
+is bounded by each pinned grammar, especially for TypeScript, whose grammar can
+differ from JavaScript's.
 
 ## Build and query
 
@@ -54,9 +54,11 @@ Graphs are stored as JSON with `nodes`, `edges`, and `metadata` fields. See the
 Symbols include their enclosing scopes. Methods `A.run` and `B.run` remain
 separate even when defined in the same file. Repeated or unnamed chunks receive
 unique IDs. Hierarchy queries accept bare names, qualified names, or node IDs;
-a bare name can return multiple locations. In a callee entry, `file` is the
-definition's file (or `<external>` for a placeholder), and `line` is the call site
-in the caller.
+a bare name can return multiple locations. Caller entries give the owner's
+`name`, source `file`, and call-site `line`. Module-level callers appear as
+`<module>`, and class-body callers use the class name. Text output shows each
+caller as `name (file:line)`. In a callee entry, `file` is the definition's file
+(or `<external>` for a placeholder) and `line` is the call site in the caller.
 
 ## Relationships and limits
 
@@ -134,7 +136,9 @@ pass; it does not maintain an index between exports.
 
 Export relationship filtering, GraphML, compression, visualization, and
 configuration controls for repair or resolution are not implemented.
-Graph-enabled processing rejects unsupported settings.
+Graph-enabled processing rejects unsupported YAML settings. Explicit
+`--include-relationships` and non-JSON `--graph-format` values fail in either
+processing mode.
 
 See [Configuration](../getting-started/configuration.md) for safe paths, ignore
 rules, cache behavior, and export failure handling.

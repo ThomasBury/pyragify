@@ -876,6 +876,16 @@ class RepoContentProcessor:
         return any(root == file_path or root in file_path.parents
                    for root in (self.output_dir, self.graph_output_dir) if root is not None)
 
+    @staticmethod
+    def _source_link_reason(path: Path) -> str | None:
+        # Check ancestors first so classification never looks through a link.
+        for part in (*reversed(path.parents), path):
+            if part.is_symlink():
+                return "Symlink excluded"
+            if part.is_junction():
+                return "Junction excluded"
+        return None
+
     def _discover_files(self):
         self._ignore_root = self.repo_path
         ceilings = set()
@@ -952,9 +962,10 @@ class RepoContentProcessor:
                 path = root / name
                 if self._is_inside_output_dir(path):
                     continue
-                if self.should_skip(path):
+                reason = self._source_link_reason(path)
+                if reason or self._should_skip_by_rules(path):
                     self.metadata["skipped_files"].append({
-                        "path": str(path.relative_to(self.repo_path)), "reason": "Excluded directory"})
+                        "path": str(path.relative_to(self.repo_path)), "reason": reason or "Excluded directory"})
                 else:
                     kept.append(name)
             dirs[:] = kept
@@ -1163,9 +1174,10 @@ class RepoContentProcessor:
         This method checks against ignore patterns and explicit directory or file size limits.
         """
 
+        return self._source_link_reason(file_path) is not None or self._should_skip_by_rules(file_path)
+
+    def _should_skip_by_rules(self, file_path: Path) -> bool:
         relative_path = file_path.relative_to(self.repo_path)
-        if any(part.is_symlink() or part.is_junction() for part in (file_path, *file_path.parents)):
-            return True
         if self._matches_gitignore(file_path):
             return True
 
@@ -1295,21 +1307,26 @@ class RepoContentProcessor:
                 logger.debug(f"Skipped generated output artifact: {file_path}")
                 continue
             relative_path = str(file_path.relative_to(self.repo_path))
+            if reason := self._source_link_reason(file_path):
+                self.metadata["skipped_files"].append({"path": relative_path, "reason": reason})
+                continue
             try:
                 mode = file_path.lstat().st_mode
             except (FileNotFoundError, NotADirectoryError):
                 self.metadata["skipped_files"].append({
                     "path": relative_path, "reason": "Source path missing from working tree"})
                 continue
-            if stat.S_ISDIR(mode) or not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+            if not stat.S_ISREG(mode):
                 if stat.S_ISDIR(mode):
                     relative_path = file_path.relative_to(self.repo_path).as_posix() + "/"
                     reason = "Nested repository or submodule boundary"
+                elif stat.S_ISLNK(mode):
+                    reason = "Symlink excluded"
                 else:
                     reason = "Special file (not regular source)"
                 self.metadata["skipped_files"].append({"path": relative_path, "reason": reason})
                 continue
-            if self.should_skip(file_path):
+            if self._should_skip_by_rules(file_path):
                 if not any(entry["path"] == relative_path for entry in self.metadata["skipped_files"]):
                     self.metadata["skipped_files"].append({"path": relative_path, "reason": "Skipped by pattern or size"})
                 continue
