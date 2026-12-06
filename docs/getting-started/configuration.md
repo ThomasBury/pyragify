@@ -31,7 +31,7 @@ graph:
 | `output_dir` | `./output` | Dedicated Markdown and manifest output directory |
 | `max_words` | `200000` | Positive hard word limit per Markdown file, including formatting; oversized files or index fail |
 | `max_file_size` | `10485760` | Maximum source size in bytes |
-| `skip_patterns` | Built-in image patterns and `.git` | Additional patterns, using gitignore syntax; they follow `.dockerignore` rules, so `!path` re-includes a file `.dockerignore` excludes, unless it excludes a parent directory of the file |
+| `skip_patterns` | Built-in image patterns and `.git` | Additional patterns, using gitignore syntax; they follow `.dockerignore` rules, so `!path` re-includes a file `.dockerignore` excludes. In a plain directory, it cannot re-include a file below a directory `.dockerignore` excludes, because that directory is not read |
 | `skip_dirs` | `[node_modules, __pycache__, .venv, venv]` | Directory names to exclude at any depth; a list you supply replaces these defaults, and an empty list uses them |
 | `verbose` | `false` | Enable debug logging |
 | `scan_secrets` | `false` | Check selected source with detect-secrets before publication |
