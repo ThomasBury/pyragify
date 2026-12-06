@@ -212,6 +212,18 @@ def test_cli_overrides_apply_before_interpolation(tmp_path, monkeypatch):
                                   "graph_config": {"output_dir": "new/export/graphs", "enabled": True}}
 
 
+def test_empty_graph_settings_use_defaults(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: repo\ngraph:\n  enabled: true\n  output_dir:\n  format:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["kwargs"]["graph_config"] == {"enabled": True}
+
+
 @pytest.mark.parametrize(("yaml_verbose", "override", "debug"), [
     (False, "--verbose", True),
     (True, None, True),

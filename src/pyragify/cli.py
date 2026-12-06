@@ -175,7 +175,8 @@ def process_repo(
     except ValueError as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1)
-    config["graph"] = dict(config.get("graph") or {})
+    # An empty graph setting, such as `output_dir:` with no value, uses the processor default.
+    config["graph"] = {key: value for key, value in (config.get("graph") or {}).items() if value is not None}
 
     # Validate repo_path after config is loaded and merged
     resolved_repo_path = config.get("repo_path")
