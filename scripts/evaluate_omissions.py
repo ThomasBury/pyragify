@@ -130,9 +130,11 @@ def main() -> None:
         for name, prompt in prompts.items():
             outcome = run_codex(prompt)
             record["conditions"][name]["runs"].append(outcome)
-            # Save after every session so an interrupted batch keeps the completed ones.
-            (work / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
-                                              encoding="utf-8")
+            # Save after every session so an interrupted batch keeps the completed ones. Replace the
+            # file atomically so a failed write leaves the previous checkpoint intact.
+            checkpoint = work / "record.json.tmp"
+            checkpoint.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(checkpoint, work / "record.json")
             print(f"run {index + 1} {name}: exit {outcome['exit_code']}, tools {outcome['tool_items']}",
                   file=sys.stderr, flush=True)
 
