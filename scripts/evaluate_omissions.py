@@ -60,11 +60,18 @@ def run_codex(prompt: str) -> dict:
         (home / "auth.json").symlink_to(Path.home() / ".codex" / "auth.json")
         env = {**os.environ, "CODEX_HOME": str(home)}
         last = root / "last.txt"
-        result = subprocess.run(
-            ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-             "--ignore-rules", "-s", "read-only", "-C", str(cwd), "--json", "-o", str(last), "-"],
-            input=prompt, text=True, capture_output=True, env=env, timeout=900)
-        events = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        try:
+            # Send the exact UTF-8 bytes whose digest is recorded, independent of the locale.
+            result = subprocess.run(
+                ["codex", "exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
+                 "--ignore-rules", "-s", "read-only", "-C", str(cwd), "--json", "-o", str(last), "-"],
+                input=prompt.encode("utf-8"), capture_output=True, env=env, timeout=900)
+        except subprocess.TimeoutExpired:
+            return {"exit_code": None, "response": "", "tool_items": [], "usage": None,
+                    "stderr_tail": "session exceeded 900 seconds"}
+        stdout = result.stdout.decode("utf-8", errors="replace")
+        stderr = result.stderr.decode("utf-8", errors="replace")
+        events = [json.loads(line) for line in stdout.splitlines() if line.startswith("{")]
         item_types = [e.get("item", {}).get("type") for e in events if e.get("type") == "item.completed"]
         usage = next((e.get("usage") for e in reversed(events) if e.get("usage")), None)
         return {
@@ -72,7 +79,7 @@ def run_codex(prompt: str) -> dict:
             "response": last.read_text(encoding="utf-8") if last.exists() else "",
             "tool_items": [t for t in item_types if t not in {"agent_message", "reasoning"}],
             "usage": usage,
-            "stderr_tail": result.stderr[-400:] if result.returncode else "",
+            "stderr_tail": stderr[-400:] if result.returncode else "",
         }
 
 
@@ -123,9 +130,11 @@ def main() -> None:
         for name, prompt in prompts.items():
             outcome = run_codex(prompt)
             record["conditions"][name]["runs"].append(outcome)
+            # Save after every session so an interrupted batch keeps the completed ones.
+            (work / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
+                                              encoding="utf-8")
             print(f"run {index + 1} {name}: exit {outcome['exit_code']}, tools {outcome['tool_items']}",
                   file=sys.stderr, flush=True)
-    (work / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
