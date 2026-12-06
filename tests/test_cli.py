@@ -216,12 +216,24 @@ def test_empty_graph_settings_use_defaults(tmp_path, monkeypatch):
     captured = _capture_processor(monkeypatch)
     (tmp_path / "repo").mkdir()
     (tmp_path / "pyragify.yaml").write_text(
-        "repo_path: repo\ngraph:\n  enabled: true\n  output_dir:\n  format:\n", encoding="utf-8")
+        "repo_path: repo\ngraph:\n  enabled: true\n  output_dir:\n  format:\n  outptu_dir:\n", encoding="utf-8")
 
     result = CliRunner().invoke(app, ["process-repo"])
 
     assert result.exit_code == 0, result.output
-    assert captured["kwargs"]["graph_config"] == {"enabled": True}
+    # The misspelled key stays, so the processor's unsupported-setting check still rejects it.
+    assert captured["kwargs"]["graph_config"] == {"enabled": True, "outptu_dir": None}
+
+
+def test_empty_misspelled_graph_setting_is_rejected(tmp_path):
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: repo\ngraph:\n  enabled: true\n  outptu_dir:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo"])
+
+    assert result.exit_code == 1
+    assert "outptu_dir" in unstyle(result.output)
 
 
 @pytest.mark.parametrize(("yaml_verbose", "override", "debug"), [

@@ -175,8 +175,10 @@ def process_repo(
     except ValueError as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1)
-    # An empty graph setting, such as `output_dir:` with no value, uses the processor default.
-    config["graph"] = {key: value for key, value in (config.get("graph") or {}).items() if value is not None}
+    # An empty supported graph setting, such as `output_dir:`, uses the processor default; unknown keys
+    # stay so graph-enabled processing rejects them.
+    config["graph"] = {key: value for key, value in (config.get("graph") or {}).items()
+                       if value is not None or key not in _GRAPH_SETTING_TYPES}
 
     # Validate repo_path after config is loaded and merged
     resolved_repo_path = config.get("repo_path")
