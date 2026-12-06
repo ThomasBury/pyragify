@@ -72,7 +72,7 @@ Stage and delete `handoff-retired.yaml`, and list `handoff-local.yaml` in
 `.git/info/exclude`. From outside the fixture, run:
 
 ```bash
-pyragify process-repo --config-file absent.yaml --repo-path ./fixture \
+pyragify process-repo --repo-path ./fixture \
   --output-dir ./handoff --no-enable-graph --max-words 500000 \
   --skip-patterns handoff-private.yaml
 ```

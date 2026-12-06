@@ -1,7 +1,7 @@
 ![Pyragify — Every file. Clearly organized.](docs/images/pyragify-branding/banner/banner-colored.svg)
 
 [![PyPI](https://img.shields.io/pypi/v/pyragify)](https://pypi.org/project/pyragify/)
-[![Python](https://img.shields.io/badge/python-3.12-blue)](https://thomasbury.github.io/pyragify/getting-started/installation/)
+[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)](https://thomasbury.github.io/pyragify/getting-started/installation/)
 [![Tests](https://img.shields.io/github/actions/workflow/status/ThomasBury/pyragify/tests.yml?branch=main&label=tests)](https://github.com/ThomasBury/pyragify/actions/workflows/tests.yml)
 [![License: The Unlicense](https://img.shields.io/pypi/l/pyragify)](https://github.com/ThomasBury/pyragify/blob/main/LICENSE)
 
@@ -27,7 +27,7 @@ Review the selected source for secrets before sharing.
 
 ## Quick start
 
-Python **3.12** is required (`>=3.12,<3.13`). Install
+Python **3.12 or newer** is required; CI tests 3.12, 3.13, and 3.14. Install
 [uv](https://docs.astral.sh/uv/getting-started/installation/), then install
 the published Pyragify package from PyPI in a virtual environment:
 
@@ -48,8 +48,11 @@ output directory:
 pyragify process-repo --repo-path ./my-project --output-dir ./output --no-enable-graph
 ```
 
-The CLI loads `config.yaml` from the current directory when present. Explicit
-CLI options override it.
+The CLI loads `pyragify.yaml` from the current directory when present, or the
+file named by `--config-file`. Unknown settings are rejected, and explicit CLI
+options override the file. A first export refuses to overwrite existing files it
+did not create, so pointing `--output-dir` at an existing `docs/` folder fails
+instead of replacing its `index.md`.
 
 ## What you get
 
@@ -91,11 +94,12 @@ you never need to touch them.
 From a checkout with the dev environment installed, export Pyragify itself.
 
 ```bash
-uv run pyragify process-repo --config-file config.yaml
+uv run pyragify process-repo
 ```
 
-Open `output/index.md` and follow the `config.yaml` link. In the live
-`output/metadata.json`, find `config.yaml` under `processed_files`.
+This reads the checkout's `pyragify.yaml`. Open `output/index.md` and follow the
+`pyragify.yaml` link. In the live `output/metadata.json`, find `pyragify.yaml`
+under `processed_files`.
 Read bytes `[start_byte:end_byte]` from its `output.part` to recover the exact
 source. Check `skipped_files` for omission reasons. The
 [Quick Start fixture](https://thomasbury.github.io/pyragify/getting-started/quick-start/#reproduce-the-example)
@@ -103,7 +107,7 @@ shows a complete source block and its reproducible byte offsets.
 
 ## Use with an agent
 
-Install Pyragify in the **consuming project's Python 3.12 environment** so
+Install Pyragify in the **consuming project's environment** (Python 3.12 or newer) so
 [Library Skills](https://library-skills.io/reference/) can discover its bundled
 skills. From that project's root, install Pyragify and both skills:
 
@@ -117,9 +121,9 @@ While 0.7.0 is awaiting publication, use
 `uv add --dev --extra graph --editable ../pyragify` from the consuming project
 to install a neighboring Pyragify checkout. The skill commands are the same.
 
-This example assumes the project's declared `requires-python` range is
-`>=3.12,<3.13` and its environment uses Python 3.12. If prompted for an
-installation target, accept Agents (`.agents/skills`). In an agent that loads
+This works for any project whose `requires-python` starts at 3.12 or later. On
+Python 3.15, the `graph` extra builds `tree-sitter` from source until wheels are
+published, which needs a C compiler. If prompted for an installation target, accept Agents (`.agents/skills`). In an agent that loads
 that directory, try one of these requests:
 
 | Skill | Purpose | Example request |

@@ -3,7 +3,7 @@ name = "pyragify"
 version = "0.7.0"
 description = "Export repository source as Markdown with a provenance manifest and optional experimental code graphs."
 readme = "README.md"
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 authors = [
     {name = "ThomasBury"}
 ]
@@ -11,6 +11,9 @@ license = {text = "The Unlicense"}
 keywords = ["code-processing", "chunking", "repository-analysis", "notebookLM"]
 classifiers = [
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "License :: OSI Approved :: The Unlicense (Unlicense)",
     "Operating System :: OS Independent"
 ]
@@ -43,6 +46,10 @@ pyragify = "pyragify.cli:app"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+
+[tool.hatch.build.targets.sdist]
+# Planning notes, local configs, and screenshots are not part of the source release.
+exclude = [".codex", "PLAN.md", "PRD.md", "chat_code_base.png", "text2flow_optimized.yaml"]
 
 [build-system]
 requires = ["hatchling"]

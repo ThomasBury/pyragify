@@ -1,8 +1,14 @@
 # Configuration
 
 Provide a source directory through YAML or `--repo-path`. The CLI reads
-`config.yaml` in the current directory by default. Use `--config-file` to choose
-another file; no other filenames or environment variables are searched.
+`pyragify.yaml` in the current directory when it exists. Use `--config-file` to
+choose another file; an explicit path must exist. No other filenames or
+environment variables are searched, so an unrelated `config.yaml` is never loaded.
+
+Pyragify validates the file before processing. Unknown settings, such as a
+misspelled `skip_dir`, and values of the wrong type, such as `max_words: lots`,
+fail with an error that names the file and setting. An empty value, such as
+`skip_dirs:` with nothing after it, uses the default.
 
 ```yaml
 repo_path: .
@@ -10,7 +16,7 @@ output_dir: ./output
 max_words: 200000
 max_file_size: 10485760
 skip_patterns: ["*.log", "*.tmp"]
-skip_dirs: [node_modules, __pycache__]
+skip_dirs: [node_modules, __pycache__, .venv, venv]
 verbose: false
 graph:
   enabled: false
@@ -26,7 +32,7 @@ graph:
 | `max_words` | `200000` | Positive hard word limit per Markdown file, including formatting; oversized files or index fail |
 | `max_file_size` | `10485760` | Maximum source size in bytes |
 | `skip_patterns` | Built-in image patterns and `.git` | Additional patterns, using gitignore syntax |
-| `skip_dirs` | `[node_modules, __pycache__]` | Directory names to exclude; an empty list also uses these defaults |
+| `skip_dirs` | `[node_modules, __pycache__, .venv, venv]` | Directory names to exclude at any depth; a list you supply replaces these defaults, and an empty list uses them |
 | `verbose` | `false` | Enable debug logging |
 | `scan_secrets` | `false` | Check selected source with detect-secrets before publication |
 | `graph.enabled` | `false` | Build the experimental repository graph |
@@ -43,7 +49,7 @@ Use `query-graph --depth` to control related-context traversal.
 ## Command-line overrides
 
 ```bash
-pyragify process-repo --config-file config.yaml --repo-path ./my-project \
+pyragify process-repo --config-file my-config.yaml --repo-path ./my-project \
   --output-dir ./export --max-words 100000 --verbose --enable-graph
 
 pyragify process-repo --repo-path ./my-project \
@@ -83,9 +89,21 @@ children. Both modes also apply configured skip patterns, the source root's
 and junctions and stops at Git submodule boundaries.
 
 The index and manifest record exclusions and omissions, including absent tracked
-paths and discovered special files such as named pipes. Link omissions appear as
-`Symlink excluded` or `Junction excluded`, including for paths with a linked
-ancestor. An omitted directory entry covers its descendants.
+paths and discovered special files such as named pipes. Each entry names the rule
+that excluded it:
+
+| Reason | Cause |
+| --- | --- |
+| `Git ignore rule (directory entries cover descendants)` | Git reported the path as ignored |
+| `Git ignore rule` | A `.gitignore` rule matched, including a tracked path in a subdirectory export or a force-added file |
+| `Configured skip directory` | A directory named in `skip_dirs`; recorded once as `name/` |
+| `Configured skip pattern` | A `skip_patterns` entry or a built-in pattern |
+| `.dockerignore rule` | A pattern in the source root's `.dockerignore` |
+| `File exceeds size limit` | Larger than `max_file_size` |
+| `Binary file (NUL byte)` | Contains a NUL byte |
+| `Symlink excluded`, `Junction excluded` | The path or one of its ancestors is a link |
+
+Directory entries end with `/` and cover their descendants.
 Inspect the selected source before sharing it.
 
 Files containing NUL bytes are skipped as binary. After selection filters,
@@ -144,11 +162,15 @@ errors restore previous artifact contents. Source read/worker failures are
 reported separately from exclusions and abort publication. A missing or invalid
 optional cache triggers processing again; malformed graph query inputs fail.
 
-`.pyragify-artifacts.json` records owned Markdown parts (and recognizes owned legacy text parts). Only previously listed
-chunks are removed when obsolete. Old exports without this list may leave stale
-chunks; inspect those files and remove them manually. Current chunk names and
-standard JSON artifact names are reserved for Pyragify in the output directories.
-Keep unrelated files elsewhere. Do not run concurrent exports into the same
+`.pyragify-artifacts.json` marks an output directory as Pyragify's and records
+owned Markdown parts (and recognizes owned legacy text parts). Only previously
+listed chunks are removed when obsolete. When this list is absent, the export
+refuses to overwrite any existing file at an artifact path, such as `index.md`,
+`metadata.json`, or `python/chunk_0.md`, and names the conflicting files. Choose
+an empty or dedicated directory instead. Exports from before Pyragify 0.3.0 lack
+the list; delete such an output directory before exporting into it again.
+Unrelated files that do not collide with artifact names are left untouched, but
+keep them elsewhere. Do not run concurrent exports into the same
 output directories. Rollback handles raised errors, not process termination or
 power loss during publication.
 

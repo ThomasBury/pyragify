@@ -6,7 +6,7 @@ are correct, and graph data is separate from the readable source chunks.
 
 ## Parser runtime
 
-Pyragify requires Python 3.12 (`>=3.12,<3.13`). The `pyragify[graph]` extra
+Pyragify requires Python 3.12 or newer; CI tests 3.12 through 3.14. The `pyragify[graph]` extra
 installs official Tree-sitter 0.26.1 bindings and individually pinned grammars for
 JavaScript, TypeScript, Java, C, C++, Go, HTML, and CSS. Each analysis gets a fresh
 native parser. Python analysis uses the standard-library `ast` module. HTML and

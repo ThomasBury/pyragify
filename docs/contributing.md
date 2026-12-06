@@ -31,7 +31,7 @@ We welcome contributions from the community! This guide explains how to get star
 
 ### Prerequisites
 
-- Python 3.12 only (`>=3.12,<3.13`)
+- Python 3.12 or newer (`>=3.12`); `.python-version` selects 3.12 for development, and CI also tests 3.13 and 3.14
 - Git
 - uv package manager (recommended) or pip
 

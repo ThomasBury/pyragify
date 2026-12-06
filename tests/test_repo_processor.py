@@ -32,7 +32,7 @@ def test_process_repo_respects_skip_dirs(tmp_path):
 
     assert "kept.py" in processed_paths
     assert "skipme/ignored.py" not in processed_paths
-    assert "skipme" in skipped_paths
+    assert "skipme/" in skipped_paths
 
 
 def test_process_repo_skips_images_by_default(tmp_path):
@@ -134,13 +134,10 @@ def test_incremental_processing_drops_deleted_files(tmp_path):
 
 def test_process_repo_ignores_output_dir_artifacts(tmp_path):
     output_dir = tmp_path / "output"
-    (output_dir / "python").mkdir(parents=True)
-    (output_dir / "python" / "chunk_0.md").write_text(
-        "---\nFile: output/python/chunk_0.md\n---\n",
-        encoding="utf-8",
-    )
     (tmp_path / "app.py").write_text("def app():\n    return 1\n", encoding="utf-8")
 
+    # The second run sees the first run's artifacts inside the source tree.
+    RepoContentProcessor(tmp_path, output_dir).process_repo()
     RepoContentProcessor(tmp_path, output_dir).process_repo()
 
     metadata = json.loads((output_dir / "metadata.json").read_text(encoding="utf-8"))

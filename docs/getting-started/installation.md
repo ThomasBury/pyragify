@@ -4,13 +4,15 @@ This guide will help you install Pyragify on your system.
 
 ## Prerequisites
 
-- **Python**: Version 3.12 only (`>=3.12,<3.13`)
+- **Python**: 3.12 or newer (`>=3.12`)
 - **Operating System**: Linux, macOS, or Windows
 - **Git**: Required on `PATH` for exports from Git worktrees
 
-Python 3.12 is the compatibility target exercised in CI for the pinned native
-parser stack and the packaged skills. Both base and graph installs declare the
-same range while testing and releases target that interpreter.
+CI tests Python 3.12, 3.13, and 3.14 with the locked dependencies, and 3.14 with
+the newest dependency releases. The pinned parsers in the `graph` extra publish
+binary wheels for these versions on Linux, macOS, and Windows. On Python 3.15,
+`tree-sitter` 0.26.1 has no wheels yet, so the `graph` extra builds it from
+source and needs a C compiler. Base installs are pure Python.
 
 ## Installation Methods
 
@@ -20,7 +22,7 @@ While publication is pending, [install from source](#from-source).
 ### From PyPI with uv (recommended)
 
 Use [uv](https://docs.astral.sh/uv/pip/environments/) to create and activate a
-Python 3.12 virtual environment, then install Pyragify from
+Python virtual environment, then install Pyragify from
 [PyPI](https://pypi.org/project/pyragify/).
 
 ```bash
@@ -78,8 +80,8 @@ python -m pip install -e .
 Pyragify bundles two self-contained skills:
 `pyragify-export` covers source-only exports and manifest inspection;
 `pyragify-graph` covers experimental graph export and queries with source checks.
-From a consuming project using Python 3.12, install from PyPI with
-the graph extra, then install both skills:
+From a consuming project whose `requires-python` starts at 3.12 or later,
+install from PyPI with the graph extra, then install both skills:
 
 ```bash
 uv add --dev "pyragify[graph]>=0.7.0"
@@ -105,20 +107,13 @@ Use the same dependency group, extras, and Python marker as appropriate for
 your project. Check that the Pyragify entry in `uv.lock` points to the PyPI
 registry.
 
-The `uv add` command assumes the consuming project's declared `requires-python` is
-`>=3.12,<3.13`. uv resolves against that entire range, not just the interpreter
-currently running. If your project supports other Python versions, add
-`--marker 'python_version == "3.12"'` to `uv add` to limit this
-development dependency to Python 3.12. The marker does not select an interpreter.
-Before adding the dependency, select Python 3.12 for the project environment:
-
-```bash
-uv python pin 3.12
-uv sync --python 3.12
-```
-
-Then run `uv add` with the marker. Use `uv run pyragify` for
-exports; `uvx library-skills` scans the project's now-synced `.venv`. See
+uv resolves the dependency against the consuming project's whole declared
+`requires-python` range, not just the interpreter currently running. Pyragify
+declares `>=3.12` without an upper bound, so this works for open-ended ranges
+such as `>=3.12` or `>=3.13`. If your project still supports Python 3.11 or
+older, add `--marker 'python_version >= "3.12"'` to `uv add` to limit this
+development dependency to supported interpreters. Use `uv run pyragify` for
+exports; `uvx library-skills` scans the project's synced `.venv`. See
 [uv's resolution rules](https://docs.astral.sh/uv/concepts/resolution/).
 
 [Library Skills](https://library-skills.io/create/) discovers skills inside
@@ -254,11 +249,11 @@ it does not create one automatically.
 
 #### Python Version Issues
 
-Ensure you're using Python 3.12:
+Ensure you're using Python 3.12 or newer:
 
 ```bash
 python --version
-# Should show Python 3.12.x
+# Should show Python 3.12 or newer
 ```
 
 #### Virtual Environment Issues
@@ -269,7 +264,7 @@ running `pyragify`:
 ```bash
 source pyragify-env/bin/activate  # Linux/macOS
 # Windows PowerShell: pyragify-env\Scripts\Activate.ps1
-python --version  # Should show Python 3.12.x
+python --version  # Should show Python 3.12 or newer
 pyragify --help
 ```
 
@@ -294,13 +289,13 @@ echo 'def hello_world():
     print("Hello, World!")
     return "success"' > test.py
 
-# Create a basic config
+# Create a basic config; pyragify.yaml in the current directory is loaded by default
 echo 'repo_path: .
 output_dir: ./output
-max_words: 50000' > config.yaml
+max_words: 50000' > pyragify.yaml
 
 # Test Pyragify
-pyragify process-repo --config-file config.yaml --verbose
+pyragify process-repo --verbose
 ```
 
 If successful, you should see output indicating the repository was processed.

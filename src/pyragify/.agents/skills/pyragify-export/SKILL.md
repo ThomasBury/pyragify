@@ -5,15 +5,18 @@ description: Export a local repository as complete Markdown source with Pyragify
 
 # Export source with Pyragify
 
-Use the project's Python 3.12 environment with `pyragify` installed. Choose the
+Use the project's Python 3.12+ environment with `pyragify` installed. Choose the
 source repository explicitly; it need not be the current project. Use dedicated
 output directories: they must not equal or contain the source root, and output
-paths must not contain symlinks. Keep unrelated files out of them and do not run
-concurrent exports to the same paths.
+paths must not contain symlinks. A first export refuses to overwrite existing
+files at artifact paths such as `index.md`; never point it at a docs or source
+folder. Keep unrelated files out of output directories and do not run concurrent
+exports to the same paths.
 
-The CLI loads `config.yaml` from the current working directory by default.
-`--config-file` chooses another file; supplied CLI options override YAML values,
-then built-in defaults fill missing settings. Paths are relative to the working
+The CLI loads `pyragify.yaml` from the current working directory when present.
+`--config-file` chooses another file, which must exist; supplied CLI options
+override YAML values, then built-in defaults fill missing settings. Unknown
+settings and wrongly typed values fail before processing. Paths are relative to the working
 directory, except relative `graph.output_dir` paths, which are under `output_dir`.
 Inspect the chosen config instead of inheriting unknown selection settings.
 
@@ -25,7 +28,7 @@ output_dir: ./pyragify-output
 max_words: 200000
 max_file_size: 10485760
 skip_patterns: ["*.log", ".env", ".env.*"]
-skip_dirs: [node_modules, __pycache__, .venv]
+skip_dirs: [node_modules, __pycache__, .venv, venv]
 graph:
   enabled: false
 ```
@@ -37,8 +40,8 @@ uv run pyragify process-repo --config-file pyragify-export.yaml --repo-path ./my
 Keep graphs explicitly disabled for a source-only handoff. Each selected UTF-8
 file is retained once and whole, preserving source bytes independently of parsers.
 `max_words` counts whitespace-separated words, not model tokens, including
-Markdown framing. An oversized source block or index fails the export; increase
-the limit or deliberately narrow selection. `max_file_size` instead excludes
+Markdown framing. Oversized source blocks or an oversized index fail the export; the error lists
+every oversized file. Increase the limit or deliberately narrow selection. `max_file_size` instead excludes
 oversized inputs and records the omission.
 
 Use Git on `PATH` for worktree exports. A worktree marker or explicit `GIT_DIR`
@@ -54,8 +57,10 @@ inspect the result before sharing it.
 
 Open `pyragify-output/index.md`, follow its source links, and review omissions.
 Inspect `metadata.json`: `processed_files` includes fresh and cached files;
-`skipped_files` records excluded files or directories and reasons (a directory
-entry covers descendants); `failed_files` is empty on successful publication.
+`skipped_files` records excluded files or directories and the rule behind each,
+such as `Git ignore rule`, `Configured skip directory`, `Configured skip pattern`,
+`.dockerignore rule`, or `File exceeds size limit` (a directory entry ends with
+`/` and covers descendants); `failed_files` is empty on successful publication.
 For each processed file, `output.part` and `output.anchor` locate the Markdown
 block. Slice the part's raw bytes with `[output.start_byte:output.end_byte]`:
 these zero-based, half-open UTF-8 offsets select only the original source, without
