@@ -2,7 +2,7 @@ import typer
 import logging
 from pathlib import Path
 from typing import Any
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 from pyragify.processor import RepoContentProcessor, load_json
 
 # Configure logging
@@ -16,25 +16,83 @@ logger = logging.getLogger(__name__)
 app = typer.Typer(help="Export complete repository source as Markdown with a provenance manifest.")
 
 
-def _config_value(config: Any, key: str, default: Any = None) -> Any:
-    return config[key] if key in config else default
+CONFIG_FILENAME = "pyragify.yaml"
+_SETTING_TYPES = {
+    "repo_path": str,
+    "output_dir": str,
+    "max_words": int,
+    "max_file_size": int,
+    "skip_patterns": list,
+    "skip_dirs": list,
+    "verbose": bool,
+    "scan_secrets": bool,
+    "graph": dict,
+}
+# Other graph keys stay dormant for source-only exports; the processor rejects them when graphs are enabled.
+_GRAPH_SETTING_TYPES = {"enabled": bool, "output_dir": str, "format": str}
+_TYPE_NAMES = {str: "a string", int: "an integer", list: "a list of strings", bool: "true or false",
+               dict: "a mapping"}
 
 
-def _plain_dict(config: Any) -> dict[str, Any]:
-    if config is None:
-        return {}
-    if OmegaConf.is_config(config):
-        config = OmegaConf.to_container(config, resolve=True)
-    return dict(config)
+def _check_type(value: Any, expected: type, name: str, source: Path) -> None:
+    valid = isinstance(value, expected) and not (expected is int and isinstance(value, bool))
+    if expected is list:
+        valid = valid and all(isinstance(item, str) for item in value)
+    if value is not None and not valid:
+        raise ValueError(f"{source}: {name} must be {_TYPE_NAMES[expected]}, got {value!r}")
 
 
-def _output_dir(config: Any) -> Path:
-    return Path(_config_value(config, "output_dir", "./output") or "./output")
+def _read_config(config_file: Path | None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Load settings from an explicit file, or from pyragify.yaml when present, apply overrides, and validate.
+
+    Overrides, including ``graph`` sub-settings, apply before interpolations such as ``${repo_path}``
+    resolve, so dependent settings use the final values. ``None`` overrides are ignored.
+    """
+    path = config_file if config_file is not None else Path(CONFIG_FILENAME)
+    loaded = config_file is not None or path.is_file()
+    overrides = dict(overrides or {})
+    graph_overrides = {key: value for key, value in (overrides.pop("graph", None) or {}).items()
+                       if value is not None}
+    try:
+        config = OmegaConf.load(path) if loaded else OmegaConf.create()
+    except Exception as error:
+        raise ValueError(f"Could not read configuration file '{path}': {error}") from error
+    if not isinstance(config, DictConfig):
+        raise ValueError(f"{path} must contain a YAML mapping of settings")
+    unknown = sorted(map(str, set(config.keys()) - set(_SETTING_TYPES)))
+    if unknown:
+        raise ValueError(f"{path} has unknown settings: {', '.join(unknown)}. "
+                         f"Supported settings: {', '.join(_SETTING_TYPES)}")
+    try:
+        for key, value in overrides.items():
+            if value is not None:
+                config[key] = str(value) if isinstance(value, Path) else value
+        if graph_overrides and config.get("graph") is None:
+            config["graph"] = {}
+        if graph_overrides and isinstance(config.get("graph"), DictConfig):
+            for key, value in graph_overrides.items():
+                config["graph"][key] = value
+        settings = OmegaConf.to_container(config, resolve=True)
+    except Exception as error:
+        raise ValueError(f"Could not resolve configuration file '{path}': {error}") from error
+    for key, value in settings.items():
+        _check_type(value, _SETTING_TYPES[key], key, path)
+    for key, expected in _GRAPH_SETTING_TYPES.items():
+        _check_type((settings.get("graph") or {}).get(key), expected, f"graph.{key}", path)
+    if loaded:
+        logger.info(f"Loaded configuration from '{path}'")
+    return settings
+
+
+def _output_dir(config: dict[str, Any]) -> Path:
+    return Path(config.get("output_dir") or "./output")
 
 
 @app.command()
 def process_repo(
-    config_file: Path = typer.Option("config.yaml", help="Path to the configuration YAML file."),
+    config_file: Path = typer.Option(
+        None, exists=True, dir_okay=False,
+        help=f"Configuration YAML. Defaults to {CONFIG_FILENAME} in the current directory, if present."),
     repo_path: Path = typer.Option(None, help="Override: Path to the repository to process."),
     output_dir: Path = typer.Option(None, help="Override: Directory to save output files."),
     max_words: int = typer.Option(None, help="Positive word limit per Markdown file, including headers. Oversized files fail."),
@@ -51,7 +109,7 @@ def process_repo(
     """
     Export complete UTF-8 source, a Markdown index, and metadata.json.
 
-    This command processes a repository using a configuration file and optional command-line overrides. 
+    This command processes a repository using a configuration file and optional command-line overrides.
     Each source file is retained once. A file or index that cannot fit the word limit fails before publication.
     A Git worktree or explicit GIT_DIR requires successful Git discovery. If discovery fails,
     the previous handoff stays intact. Plain directories use filesystem discovery.
@@ -59,7 +117,8 @@ def process_repo(
     Parameters
     ----------
     config_file : pathlib.Path, optional
-        The path to the configuration YAML file. Default is "config.yaml".
+        Configuration YAML. Defaults to ``pyragify.yaml`` in the current directory when present.
+        An explicit path must exist.
     repo_path : pathlib.Path, optional
         Override for the path to the repository to process. Defaults to the value in the configuration file.
     output_dir : pathlib.Path, optional
@@ -77,21 +136,22 @@ def process_repo(
 
     Notes
     -----
-    - If a configuration file exists, its settings are loaded first.
+    - Settings are loaded from ``--config-file`` or, when present, ``pyragify.yaml``.
+      Unknown settings and wrong value types are rejected before processing.
     - Command-line options take precedence and override corresponding configuration file values.
     - The repository is processed based on the final resolved configuration, and results are saved to the specified output directory.
     - Errors during processing are logged, and the command exits with an error code.
 
     Examples
     --------
-    Run the command with the default configuration file:
+    Run the command with ``pyragify.yaml`` in the current directory:
         $ pyragify process-repo
 
     Override the repository path and enable verbose output:
         $ pyragify process-repo --repo-path /path/to/repo --verbose
 
     Specify a custom configuration file:
-        $ pyragify process-repo --config-file custom_config.yaml
+        $ pyragify process-repo --config-file custom.yaml
     """
 
     if include_relationships:
@@ -99,17 +159,6 @@ def process_repo(
     if graph_format is not None and graph_format != "json":
         raise typer.BadParameter("Only JSON graph output is supported.", param_hint="--graph-format")
 
-    # Load configuration from YAML
-    if config_file.exists():
-        config = OmegaConf.load(config_file)
-        logger.info(f"Loaded configuration from '{config_file}'")
-    else:
-        config = OmegaConf.create()
-        if repo_path is None: # No --repo-path override
-            logger.error(f"Configuration file '{config_file}' not found and --repo-path not provided.")
-            raise typer.Exit(code=1)
-
-    # Apply CLI overrides
     overrides = {
         "repo_path": repo_path,
         "output_dir": output_dir,
@@ -119,28 +168,22 @@ def process_repo(
         "skip_dirs": skip_dirs,
         "verbose": verbose,
         "scan_secrets": scan_secrets,
+        "graph": {"enabled": enable_graph, "output_dir": graph_output_dir, "format": graph_format},
     }
-    for key, value in overrides.items():
-        if value is not None:
-            config[key] = value
-
-    # Handle graph configuration
-    if "graph" not in config:
-        config["graph"] = {}
-
-    graph_overrides = {
-        "enabled": enable_graph,
-        "output_dir": graph_output_dir,
-        "format": graph_format,
-    }
-    for key, value in graph_overrides.items():
-        if value is not None:
-            config["graph"][key] = value
+    try:
+        config = _read_config(config_file, overrides)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1)
+    # An empty supported graph setting, such as `output_dir:`, uses the processor default; unknown keys
+    # stay so graph-enabled processing rejects them.
+    config["graph"] = {key: value for key, value in (config.get("graph") or {}).items()
+                       if value is not None or key not in _GRAPH_SETTING_TYPES}
 
     # Validate repo_path after config is loaded and merged
-    resolved_repo_path = _config_value(config, "repo_path")
+    resolved_repo_path = config.get("repo_path")
     if not resolved_repo_path:
-        typer.echo("Error: repo_path must be defined in the config file or via --repo-path.", err=True)
+        typer.echo(f"Error: Set repo_path in {CONFIG_FILENAME} or --config-file, or pass --repo-path.", err=True)
         raise typer.Exit(code=1)
 
     repo_path_obj = Path(resolved_repo_path)
@@ -151,7 +194,7 @@ def process_repo(
         typer.echo(f"Error: Repository path '{resolved_repo_path}' is not a directory.", err=True)
         raise typer.Exit(code=1)
 
-    graph_config = _plain_dict(_config_value(config, "graph", {}))
+    graph_config = config["graph"]
 
     processor_kwargs = {
         "repo_path": repo_path_obj,
@@ -160,14 +203,14 @@ def process_repo(
         "graph_config": graph_config,
     }
     for key in ("max_words", "max_file_size", "skip_patterns", "skip_dirs", "scan_secrets"):
-        value = _config_value(config, key)
+        value = config.get(key)
         if value is not None:
             processor_kwargs[key] = value
 
     # Initialize and run the processor
     package_logger = logging.getLogger("pyragify")
     previous_level = package_logger.level
-    package_logger.setLevel(logging.DEBUG if _config_value(config, "verbose", False) else logging.INFO)
+    package_logger.setLevel(logging.DEBUG if config.get("verbose") else logging.INFO)
     try:
         processor = RepoContentProcessor(**processor_kwargs)
         processor.process_repo()
@@ -186,7 +229,9 @@ def query_graph(
     depth: int = typer.Option(2, help="Traversal depth for related context."),
     pattern: str = typer.Option(None, help="Search pattern for pattern matching."),
     output_format: str = typer.Option("json", help="Output format (json, text)."),
-    config_file: Path = typer.Option("config.yaml", help="Configuration YAML for locating the current export."),
+    config_file: Path = typer.Option(
+        None, exists=True, dir_okay=False,
+        help=f"Configuration YAML for locating the current export. Defaults to {CONFIG_FILENAME}, if present."),
 ) -> None:
     """
     Query the knowledge graph for context and relationships.
@@ -209,13 +254,13 @@ def query_graph(
         from pyragify.graph import KnowledgeGraph, GraphQuery
 
         if graph_path is None:
-            config = OmegaConf.load(config_file) if config_file.exists() else {}
+            config = _read_config(config_file)
             output_dir = _output_dir(config)
             try:
                 manifest = load_json(output_dir / "metadata.json", "Handoff manifest")
             except FileNotFoundError:
-                graph_config = _plain_dict(_config_value(config, "graph", {}))
-                graph_path = output_dir / graph_config.get("output_dir", "graphs") / "repository_graph.json"
+                graph_config = config.get("graph") or {}
+                graph_path = output_dir / (graph_config.get("output_dir") or "graphs") / "repository_graph.json"
             else:
                 if "graph" not in manifest:
                     typer.echo("Error: The current export has no graph. Export with --enable-graph "

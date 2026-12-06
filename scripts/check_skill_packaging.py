@@ -1,4 +1,4 @@
-"""Build and exercise bundled skills in temporary Python 3.12 consumer projects.
+"""Build and exercise bundled skills in temporary consumer projects declaring `>=3.12`.
 
 Run with: uv run --locked python scripts/check_skill_packaging.py
 Pass --artifacts DIR to check an existing wheel and sdist.
@@ -103,7 +103,7 @@ def check_consumer(consumer, package, version, expected, *, editable=False):
     consumer.mkdir()
     # A workspace boundary keeps unrelated parent projects out of discovery.
     (consumer / "pyproject.toml").write_text(
-        '[project]\nname = "skill-consumer"\nversion = "0.0.0"\nrequires-python = ">=3.12,<3.13"\n'
+        '[project]\nname = "skill-consumer"\nversion = "0.0.0"\nrequires-python = ">=3.12"\n'
         '\n[tool.uv.workspace]\nmembers = []\n',
         encoding="utf-8",
     )

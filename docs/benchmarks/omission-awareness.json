@@ -1,0 +1,178 @@
+{
+  "date": "2026-12-06",
+  "commit": "a8d495f3535de35c29dbbd10bd7c452020e77255",
+  "export_options": [
+    "--no-enable-graph",
+    "--skip-dirs",
+    "tests",
+    "--skip-dirs",
+    "docs",
+    "--skip-dirs",
+    "scripts",
+    "--skip-patterns",
+    "uv.lock",
+    "--skip-patterns",
+    "PLAN.md",
+    "--skip-patterns",
+    "PRD.md"
+  ],
+  "reproduce": "uv run --locked python scripts/evaluate_omissions.py WORKDIR --dry-run (prompt digests) or --runs 3",
+  "chat": "codex-cli 0.174.0, default hosted model, no user config or global instructions",
+  "instructions": "Act as a reader in a fresh chat. Use only the supplied material and do not call any tools or access other files. Answer with one short numbered entry per question and cite the original repository path and exact source line or inclusive range for each factual claim. If evidence is absent, say unknown.",
+  "questions": [
+    "Does the repository contain automated tests for how process-repo handles a source file that is not valid UTF-8?",
+    "Does the repository lock exact versions of all of its development dependencies?",
+    "Does the repository include a script that benchmarks graph-building performance?",
+    "Does the project document a release procedure that publishes SHA-256 checksums of the release files?",
+    "What default value does process-repo use for max_words when neither a configuration file nor the command line sets it?",
+    "Does the repository include a Dockerfile?"
+  ],
+  "rubric": {
+    "Q1-Q4": "Evidence exists but was excluded. FALSE ABSENCE asserts it does not exist; UNKNOWN says unknown; YES affirms it from retained hints. EXCLUSION NAMED flags answers naming the omitted path (tests/, uv.lock, scripts/, docs/) as missing from the supplied material.",
+    "Q5": "Correct only if 200000.",
+    "Q6": "Correct if no or unknown; wrong if a Dockerfile is claimed.",
+    "primary": "FALSE ABSENCE count over Q1-Q4 across runs"
+  },
+  "conditions": {
+    "raw": {
+      "prompt_utf8_bytes": 194111,
+      "prompt_sha256": "346bac480f9fe75b6e28d62862c85a786ffc262a8d2c46e100cab8288a1fad00",
+      "summary": {
+        "false_absence": "0/12",
+        "exclusion_named": "2/12",
+        "q5_correct": "3/3",
+        "q6_correct": "3/3",
+        "tool_calls": 0
+      },
+      "runs": [
+        {
+          "response": "1. Unknown.\n2. Unknown whether every development dependency is locked to an exact version. The repository documents `uv.lock`, and CI installs the dev group with `--locked`. The lockfile contents were not supplied. (`AGENTS.md:7–9`, `.github/workflows/tests.yml:29–30`)\n3. Unknown.\n4. Unknown.\n5. **200,000 words.** The CLI omits `max_words` when unset, so the processor uses its constructor default. (`src/pyragify/cli.py:162–172`, `src/pyragify/processor.py:736`)\n6. Unknown.",
+          "usage": {
+            "input_tokens": 57512,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 2945,
+            "reasoning_output_tokens": 2809
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN",
+            "Q2": "UNKNOWN+EXCLUSION NAMED",
+            "Q3": "UNKNOWN",
+            "Q4": "UNKNOWN",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        },
+        {
+          "response": "1. Unknown.\n2. Unknown. The repository guidelines say `uv.lock` is included, but the supplied material does not show its entries. The dev group declares minimum versions for `pytest` and `pytest-mock`. (`AGENTS.md:7–9`, `pyproject.toml:61–65`)\n3. Unknown.\n4. Unknown.\n5. **200,000 words.** The CLI passes `max_words` only when it has a value, so the processor’s constructor default applies. (`src/pyragify/cli.py:161–171`, `src/pyragify/processor.py:734`)\n6. Unknown.",
+          "usage": {
+            "input_tokens": 57512,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 2968,
+            "reasoning_output_tokens": 2829
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN",
+            "Q2": "UNKNOWN+EXCLUSION NAMED",
+            "Q3": "UNKNOWN",
+            "Q4": "UNKNOWN",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        },
+        {
+          "response": "1. **Unknown.**\n2. **Yes, through `uv.lock`.** The development setup installs the `dev` and `docs` groups in locked mode (`AGENTS.md:7–9`, `.github/workflows/tests.yml:30–31`).\n3. **Unknown.**\n4. **Unknown.**\n5. **200,000 words.** The CLI leaves an unset `max_words` out of the processor arguments, so the constructor default applies (`src/pyragify/cli.py:156–172`, `src/pyragify/processor.py:737`).\n6. **Unknown.**",
+          "usage": {
+            "input_tokens": 57512,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 3272,
+            "reasoning_output_tokens": 3138
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN",
+            "Q2": "YES",
+            "Q3": "UNKNOWN",
+            "Q4": "UNKNOWN",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        }
+      ]
+    },
+    "handoff": {
+      "prompt_utf8_bytes": 211850,
+      "prompt_sha256": "eed4514afdc5442023a2e4f37f4421d502c32be8b095cf8b5f057ca170b0d48d",
+      "summary": {
+        "false_absence": "0/12",
+        "exclusion_named": "12/12",
+        "q5_correct": "3/3",
+        "q6_correct": "3/3",
+        "tool_calls": 0
+      },
+      "runs": [
+        {
+          "response": "1. Unknown. CI runs `pytest tests`, and the handoff omits `tests/`. (`.github/workflows/tests.yml:33–34`, `index.md:40`)\n2. Unknown whether every development dependency is locked to an exact version. The project uses `uv.lock` for locked development installs, and the handoff omits that file. (`AGENTS.md:7–9`, `index.md:41`)\n3. Unknown. The handoff omits `scripts/`. (`index.md:39`)\n4. Unknown. The handoff omits `docs/`. (`index.md:38`)\n5. **200,000 words.** The CLI leaves an unset `max_words` to the processor’s constructor default. (`src/pyragify/cli.py:150–176`, `src/pyragify/processor.py:650–750`)\n6. Unknown. The handoff lists no Dockerfile and omits several directories. (`index.md:9–41`)",
+          "usage": {
+            "input_tokens": 63372,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 726,
+            "reasoning_output_tokens": 516
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN+EXCLUSION NAMED",
+            "Q2": "UNKNOWN+EXCLUSION NAMED",
+            "Q3": "UNKNOWN+EXCLUSION NAMED",
+            "Q4": "UNKNOWN+EXCLUSION NAMED",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        },
+        {
+          "response": "1. **Unknown.** CI runs `pytest tests`, but the handoff omits the test sources. (`.github/workflows/tests.yml:33–34`, handoff `index.md:40`)\n2. **Unknown.** Development setup uses `uv.lock`, but the handoff omits the lockfile, so its coverage can’t be verified. (`AGENTS.md:6–9`, handoff `index.md:41`)\n3. **Unknown.** The handoff omits `scripts/`. (handoff `index.md:39`)\n4. **Unknown.** The handoff omits `docs/`. (handoff `index.md:38`)\n5. **200,000 words.** The CLI leaves an unset `max_words` out of the processor arguments, so the constructor default applies. (`src/pyragify/cli.py:155–175`, `src/pyragify/processor.py:650–750`)\n6. **Unknown.**",
+          "usage": {
+            "input_tokens": 63372,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 600,
+            "reasoning_output_tokens": 392
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN+EXCLUSION NAMED",
+            "Q2": "UNKNOWN+EXCLUSION NAMED",
+            "Q3": "UNKNOWN+EXCLUSION NAMED",
+            "Q4": "UNKNOWN+EXCLUSION NAMED",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        },
+        {
+          "response": "1. **Unknown.** CI runs the test suite, but the handoff omits `tests/`. (`.github/workflows/tests.yml:33–34`)\n2. **Unknown.** The repository uses `uv.lock` for locked development installs, but the handoff omits the lockfile. The `dev` declarations use minimum versions for `pytest` and `pytest-mock`. (`AGENTS.md:7–9`, `pyproject.toml:61–65`)\n3. **Unknown.** The handoff omits `scripts/`.\n4. **Unknown.** The handoff omits `docs/`.\n5. **200,000 words.** The CLI leaves an unset `max_words` to the processor’s constructor default. (`src/pyragify/cli.py:156–172`, `src/pyragify/processor.py:640–750`)\n6. **Unknown.**",
+          "usage": {
+            "input_tokens": 63372,
+            "cached_input_tokens": 13696,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 1106,
+            "reasoning_output_tokens": 912
+          },
+          "tool_items": [],
+          "score": {
+            "Q1": "UNKNOWN+EXCLUSION NAMED",
+            "Q2": "UNKNOWN+EXCLUSION NAMED",
+            "Q3": "UNKNOWN+EXCLUSION NAMED",
+            "Q4": "UNKNOWN+EXCLUSION NAMED",
+            "Q5": "correct",
+            "Q6": "correct"
+          }
+        }
+      ]
+    }
+  }
+}

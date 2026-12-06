@@ -5,6 +5,7 @@ import hashlib
 import html
 import json
 import re
+import secrets
 import tokenize
 import pathspec
 import logging
@@ -36,18 +37,23 @@ if TYPE_CHECKING:
     from tree_sitter import Language, Node
 
 
-# Configure logging
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 _secret_scan_lock = Lock()
+
+
+def _new_temporary_file(directory: Path) -> Path:
+    """Create an empty, uniquely named file whose mode follows the umask, unlike tempfile's 0600."""
+    path = directory / f".pyragify-{secrets.token_hex(16)}.tmp"
+    path.open("xb").close()
+    return path
+
 
 def save_json(data: dict, file_path: Path, description: str):
     """Atomically save JSON; serialization and filesystem errors propagate."""
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=file_path.parent,
-                                         delete=False) as stream:
-            temporary = Path(stream.name)
+        temporary = _new_temporary_file(file_path.parent)
+        with temporary.open("w", encoding="utf-8") as stream:
             json.dump(data, stream, indent=4)
         os.replace(temporary, file_path)
         logger.info(f"{description} saved to {file_path}")
@@ -97,6 +103,8 @@ FILE_TYPE_MAP = {
     ".md": "markdown",
     ".markdown": "markdown"
 }
+
+DEFAULT_SKIP_DIRS = ["node_modules", "__pycache__", ".venv", "venv"]
 
 DEFAULT_SKIP_PATTERNS = [
     ".git",
@@ -229,7 +237,7 @@ class FileProcessor:
             fence = "`" * max(3, max((len(run) + 1 for run in re.findall(r"`+", content)), default=3))
             anchor = "source-" + file_path.encode("utf-8").hex()
             # Keep the source intact, including its final newline (or lack of one).
-            display_path = html.escape(json.dumps(file_path, ensure_ascii=False)[1:-1])
+            display_path = html.escape(json.dumps(file_path, ensure_ascii=False)[1:-1], quote=False)
             return (f'<a id="{anchor}"></a>\n\n### File: {display_path}\n\n'
                     f'Lines: {chunk["start_line"]}-{chunk["end_line"]}\n\n'
                     f'{fence}{FILE_TYPE_MAP.get(Path(file_path).suffix, "text")}\n'
@@ -708,8 +716,10 @@ class RepoContentProcessor:
         Patterns for files to skip.
     skip_dirs : list of str
         Directory names to skip.
-    ignore_patterns : pathspec.PathSpec
-        Compiled patterns for ignoring files.
+    ignore_patterns : pathspec.GitIgnoreSpec
+        Compiled configured skip patterns.
+    dockerignore_patterns : pathspec.GitIgnoreSpec
+        Compiled patterns from the source root's ``.dockerignore``.
     current_word_counts : collections.defaultdict
         Current chunk word counts by output subdirectory.
     content_buffers : collections.defaultdict
@@ -723,8 +733,6 @@ class RepoContentProcessor:
 
     Methods
     -------
-    load_ignore_patterns()
-        Load root .dockerignore and configured skip patterns.
     should_skip(file_path)
         Determine if a file or directory should be skipped.
     save_chunk(chunk, subdir, file_path)
@@ -756,8 +764,13 @@ class RepoContentProcessor:
         self.max_file_size = max_file_size
         self.scan_secrets = scan_secrets
         self.skip_patterns = list(dict.fromkeys(DEFAULT_SKIP_PATTERNS + (skip_patterns or [])))
-        self.skip_dirs = skip_dirs or ["node_modules", "__pycache__"]
-        self.ignore_patterns = self.load_ignore_patterns()
+        self.skip_dirs = skip_dirs or list(DEFAULT_SKIP_DIRS)
+        dockerignore = self._load_dockerignore()
+        self.dockerignore_patterns = pathspec.GitIgnoreSpec.from_lines(dockerignore)
+        self.ignore_patterns = pathspec.GitIgnoreSpec.from_lines(self.skip_patterns)
+        # Configured patterns follow .dockerignore, so a configured negation re-includes a path.
+        self._selection_patterns = pathspec.GitIgnoreSpec.from_lines(dockerignore + self.skip_patterns)
+        self._omitted = set()
         self.current_word_counts = defaultdict(int)
         self.content_buffers = defaultdict(bytearray)
         self.hashes = {}
@@ -806,14 +819,21 @@ class RepoContentProcessor:
         self.content_buffers = defaultdict(bytearray)
         self.file_counter = defaultdict(int)
         self.metadata = self._empty_metadata()
+        self._omitted = set()
         for root in (self.output_dir, self.graph_output_dir):
             if root is not None and self.repo_path in root.parents:
                 relative = root.relative_to(self.repo_path).as_posix() + "/"
                 if not any(relative.startswith(item["path"]) for item in self.metadata["skipped_files"]):
-                    self.metadata["skipped_files"].append({"path": relative, "reason": "Generated output directory"})
+                    self._omit(relative, "Generated output directory")
         self.all_file_graphs = []
         if self.enable_graph:
             self.repo_graph = KnowledgeGraph()
+
+    def _omit(self, path: str, reason: str) -> None:
+        """Record an omission once; a directory entry covers its descendants."""
+        if path not in self._omitted:
+            self._omitted.add(path)
+            self.metadata["skipped_files"].append({"path": path, "reason": reason})
 
     def _cache_files(self) -> dict:
         if self.file_cache.get("version") != CACHE_VERSION:
@@ -943,11 +963,10 @@ class RepoContentProcessor:
             ignored = git_paths("--others", "--ignored", "--exclude-standard", "--directory")
             listed = git_paths("--cached", "--others", "--exclude-standard")
             if git_root == self.repo_path:
-                self.metadata["skipped_files"].append({"path": ".git", "reason": "Git repository metadata"})
+                self._omit(".git", "Git repository metadata")
             for name in ignored:
                 if not self._is_inside_output_dir(self.repo_path / name):
-                    self.metadata["skipped_files"].append({
-                        "path": name, "reason": "Git ignore rule (directory entries cover descendants)"})
+                    self._omit(name, "Git ignore rule (directory entries cover descendants)")
             for name in listed:
                 yield self.repo_path / name
             return
@@ -962,17 +981,18 @@ class RepoContentProcessor:
                 path = root / name
                 if self._is_inside_output_dir(path):
                     continue
-                reason = self._source_link_reason(path)
-                if reason or self._should_skip_by_rules(path):
-                    self.metadata["skipped_files"].append({
-                        "path": str(path.relative_to(self.repo_path)), "reason": reason or "Excluded directory"})
+                if reason := self._source_link_reason(path):
+                    self._omit(str(path.relative_to(self.repo_path)), reason)
+                elif rule := self._skip_rule(path):
+                    self._omit(*rule)
                 else:
                     kept.append(name)
             dirs[:] = kept
             for name in sorted(files):
                 yield root / name
 
-    def _matches_gitignore(self, path: Path) -> bool:
+    def _gitignore_match(self, path: Path) -> Path | None:
+        """Return ``path`` or its outermost ancestor that ``.gitignore`` rules exclude, if any."""
         directories = [directory for directory in reversed(path.parents)
                        if directory.is_relative_to(self._ignore_root)]
         is_directory = path.is_dir()
@@ -986,7 +1006,7 @@ class RepoContentProcessor:
                     ignore = directory / ".gitignore"
                     lines = ignore.read_text(encoding="utf-8", errors="surrogateescape").splitlines() \
                         if ignore.is_file() and not ignore.is_symlink() else []
-                    self._gitignore_specs[directory] = pathspec.PathSpec.from_lines("gitwildmatch", lines)
+                    self._gitignore_specs[directory] = pathspec.GitIgnoreSpec.from_lines(lines)
                 relative = candidate.relative_to(directory).as_posix()
                 if candidate != path or is_directory:
                     relative += "/"
@@ -994,8 +1014,8 @@ class RepoContentProcessor:
                     if pattern.include is not None and pattern.match_file(relative):
                         ignored = pattern.include
             if ignored:
-                return True
-        return False
+                return candidate
+        return None
 
     def _publish_output(self, stage: Path) -> None:
         """Publish prepared artifacts, restoring previous files on a write failure."""
@@ -1023,6 +1043,13 @@ class RepoContentProcessor:
             self._reject_output_links(destination)
             if destination.exists() and not destination.is_file():
                 raise ValueError(f"Artifact destination is not a file: {destination}")
+        if not manifest_path.exists():
+            # Without an artifact list, existing files at artifact paths belong to someone else.
+            conflicts = sorted(os.path.relpath(path, self.output_dir) for path in destinations
+                               if path.exists() or path.is_symlink())
+            if conflicts:
+                raise ValueError(f"Refusing to overwrite files Pyragify did not create in {self.output_dir}: "
+                                 f"{', '.join(conflicts)}. Choose an empty or dedicated output directory.")
         # shortcut: rollback covers raised errors, add a journal before supporting crash recovery.
         backups = {}
         published = []
@@ -1037,8 +1064,7 @@ class RepoContentProcessor:
                 else:
                     backups[destination] = None
                 if destination in replacements:
-                    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
-                        temporary = Path(stream.name)
+                    temporary = _new_temporary_file(destination.parent)
                     try:
                         shutil.copyfile(replacements[destination], temporary)
                         os.replace(temporary, destination)
@@ -1078,6 +1104,16 @@ class RepoContentProcessor:
         }
 
     def _write_text_output(self, active_records: dict[str, dict]) -> None:
+        oversized = []
+        for relative_path in sorted(active_records):
+            for chunk in active_records[relative_path]["chunks"]:
+                words = len(self.file_processor.format_chunk(chunk, relative_path).split())
+                if words > self.max_words:
+                    oversized.append(f"{relative_path} ({words} words)")
+        if oversized:
+            raise ValueError(f"{len(oversized)} file(s) exceed max_words={self.max_words} including headers: "
+                             f"{', '.join(oversized)}. Increase the limit or exclude these files.")
+
         files = {item["path"]: item for item in self.metadata["processed_files"]}
         for relative_path in sorted(active_records):
             record = active_records[relative_path]
@@ -1096,12 +1132,12 @@ class RepoContentProcessor:
                  "", "## Files", ""]
         for item in files.values():
             output = item["output"]
-            label = html.escape(json.dumps(item["path"], ensure_ascii=False)).replace("[", "\\[").replace("]", "\\]")
+            label = html.escape(json.dumps(item["path"], ensure_ascii=False), quote=False).replace("[", "\\[").replace("]", "\\]")
             index.append(f'- [{label}]({quote(output["part"])}#{output["anchor"]}) '
                          f'— lines {output["start_line"]}-{output["end_line"]}; MD5 {item["hash"]}')
         index.extend(["", "## Omissions", ""])
         for item in self.metadata["skipped_files"]:
-            index.append(f'- {html.escape(json.dumps(item["path"], ensure_ascii=False))}: {item["reason"]}')
+            index.append(f'- {html.escape(json.dumps(item["path"], ensure_ascii=False), quote=False)}: {item["reason"]}')
         if not self.metadata["skipped_files"]:
             index.append("None.")
         index.extend(["", "## Failures", "", "None. Source failures abort publication.", "", "## Parser limitations", ""])
@@ -1125,39 +1161,18 @@ class RepoContentProcessor:
             self.repo_graph.merge(file_graph)
             logger.debug(f"Merged cached graph for {relative_path} into repository graph")
 
-    def load_ignore_patterns(self) -> pathspec.PathSpec:
-        """
-        Load root .dockerignore and configured skip patterns.
-
-        Returns
-        -------
-        pathspec.PathSpec
-            A compiled PathSpec object containing all ignore patterns.
-
-        Notes
-        -----
-        Additional patterns provided via `skip_patterns` are also included. 
-        If the ignore files are missing, only the additional patterns are used.
-        """
-
-        ignore_patterns = []
-
-        for ignore_file in [".dockerignore"]:
-            file_path = self.repo_path / ignore_file
-            if file_path.is_file() and not file_path.is_symlink():
-                logger.info(f"Loading ignore patterns from {ignore_file}")
-                with open(file_path, "r", encoding="utf-8", errors="surrogateescape") as f:
-                    ignore_patterns.extend(f.readlines())
-
-        # Add additional skip_patterns
-        ignore_patterns.extend(self.skip_patterns)
-
-        # Compile patterns using pathspec
-        return pathspec.PathSpec.from_lines("gitwildmatch", ignore_patterns)
+    def _load_dockerignore(self) -> list[str]:
+        """Read ignore patterns from the source root's ``.dockerignore``, if present."""
+        file_path = self.repo_path / ".dockerignore"
+        lines = []
+        if file_path.is_file() and not file_path.is_symlink():
+            logger.info("Loading ignore patterns from .dockerignore")
+            lines = file_path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+        return lines
 
     def should_skip(self, file_path: Path) -> bool:
         """
-        Determine if a file or directory should be skipped based on patterns.
+        Determine if a file or directory should be skipped.
 
         Parameters
         ----------
@@ -1167,45 +1182,36 @@ class RepoContentProcessor:
         Returns
         -------
         bool
-            True if the file or directory should be skipped, otherwise False.
-
-        Notes
-        -----
-        This method checks against ignore patterns and explicit directory or file size limits.
+            True if a link, ignore rule, skip directory, skip pattern, or size limit excludes the path.
         """
 
-        return self._source_link_reason(file_path) is not None or self._should_skip_by_rules(file_path)
+        return self._source_link_reason(file_path) is not None or self._skip_rule(file_path) is not None
 
-    def _should_skip_by_rules(self, file_path: Path) -> bool:
-        relative_path = file_path.relative_to(self.repo_path)
-        if self._matches_gitignore(file_path):
-            return True
+    def _skip_rule(self, file_path: Path) -> tuple[str, str] | None:
+        """Return the omission path and reason of the first rule excluding ``file_path``.
 
-        # Skip files contained in explicitly skipped directories.
-        if any(part in self.skip_dirs for part in relative_path.parts[:-1]):
-            logger.debug(f"Skipped path inside configured skip directory: {file_path}")
-            return True
-
-        # Check if the path matches .gitignore or .dockerignore patterns
-        if self.ignore_patterns.match_file(relative_path.as_posix() + ("/" if file_path.is_dir() else "")):
-            logger.debug(f"Skipping {relative_path} due to ignore pattern.")
-            return True
-
-        # Skip directories explicitly listed
-        if file_path.is_dir() and file_path.name in self.skip_dirs:
-            logger.debug(f"Skipped directory: {file_path}")
-            return True
-
-        # Skip large files
-        if file_path.is_file() and file_path.stat().st_size > self.max_file_size:
-            self.metadata["skipped_files"].append({
-                "path": str(file_path.relative_to(self.repo_path)),
-                "reason": "File exceeds size limit"
-            })
-            logger.debug(f"Skipped file due to size: {file_path}")
-            return True
-
-        return False
+        Directory omissions end with ``/`` and cover their descendants.
+        """
+        relative = file_path.relative_to(self.repo_path)
+        is_dir = file_path.is_dir()
+        pattern_path = relative.as_posix() + ("/" if is_dir else "")
+        path = pattern_path if is_dir else str(relative)
+        if (match := self._gitignore_match(file_path)) is not None:
+            if match != file_path and self.repo_path in match.parents:
+                # One entry covers every path below an ignored directory inside the export.
+                return match.relative_to(self.repo_path).as_posix() + "/", "Git ignore rule"
+            return path, "Git ignore rule"
+        directories = relative.parts if is_dir else relative.parts[:-1]
+        for depth, part in enumerate(directories, start=1):
+            if part in self.skip_dirs:
+                return Path(*relative.parts[:depth]).as_posix() + "/", "Configured skip directory"
+        if self._selection_patterns.match_file(pattern_path):
+            if self.ignore_patterns.match_file(pattern_path):
+                return path, "Configured skip pattern"
+            return path, ".dockerignore rule"
+        if not is_dir and file_path.stat().st_size > self.max_file_size:
+            return path, "File exceeds size limit"
+        return None
 
     def save_chunk(self, chunk: dict, subdir: Path, file_path: str) -> dict:
         """
@@ -1308,13 +1314,12 @@ class RepoContentProcessor:
                 continue
             relative_path = str(file_path.relative_to(self.repo_path))
             if reason := self._source_link_reason(file_path):
-                self.metadata["skipped_files"].append({"path": relative_path, "reason": reason})
+                self._omit(relative_path, reason)
                 continue
             try:
                 mode = file_path.lstat().st_mode
             except (FileNotFoundError, NotADirectoryError):
-                self.metadata["skipped_files"].append({
-                    "path": relative_path, "reason": "Source path missing from working tree"})
+                self._omit(relative_path, "Source path missing from working tree")
                 continue
             if not stat.S_ISREG(mode):
                 if stat.S_ISDIR(mode):
@@ -1324,17 +1329,16 @@ class RepoContentProcessor:
                     reason = "Symlink excluded"
                 else:
                     reason = "Special file (not regular source)"
-                self.metadata["skipped_files"].append({"path": relative_path, "reason": reason})
+                self._omit(relative_path, reason)
                 continue
-            if self._should_skip_by_rules(file_path):
-                if not any(entry["path"] == relative_path for entry in self.metadata["skipped_files"]):
-                    self.metadata["skipped_files"].append({"path": relative_path, "reason": "Skipped by pattern or size"})
+            if rule := self._skip_rule(file_path):
+                self._omit(*rule)
                 continue
 
             try:
                 source = file_path.read_bytes()
                 if b"\x00" in source:
-                    self.metadata["skipped_files"].append({"path": relative_path, "reason": "Binary file (NUL byte)"})
+                    self._omit(relative_path, "Binary file (NUL byte)")
                     continue
                 source.decode("utf-8")
             except (OSError, UnicodeDecodeError) as error:

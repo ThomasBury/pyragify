@@ -21,8 +21,9 @@ output/
 
 Start at `index.md`: its file links lead to explicit anchors in the parts. Each
 entry gives a path, source line range, and MD5 hash. The omissions list names
-excluded files or directories and gives reasons. Directory entries cover their
-descendants; ignored trees need not be traversed to enumerate every file.
+excluded files or directories and the rule that excluded each one (see
+[omission reasons](../getting-started/configuration.md#safe-paths-and-export-failures)).
+Directory entries end with `/` and cover their descendants; ignored trees need not be traversed to enumerate every file.
 Failures abort publication, so a published handoff's failures list is empty.
 
 Each included file occupies exactly one fenced source block. Whole-file copying
@@ -86,8 +87,9 @@ switch to the new manifest and `.md` parts.
 
 `max_words` must be positive. It bounds every generated Markdown file, counting
 headers, fences, and other formatting with Python's whitespace splitting. It
-counts words, not model tokens or bytes. Source files are indivisible: if one
-formatted file exceeds the limit, the entire export fails before publication.
+counts words, not model tokens or bytes. Source files are indivisible: if any
+formatted file exceeds the limit, the entire export fails before publication and
+the error lists every oversized file with its word count.
 The index must also fit, or the export fails. Increase the limit or narrow the
 selection; there is no silent truncation or partial-source output.
 

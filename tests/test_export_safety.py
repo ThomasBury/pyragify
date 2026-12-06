@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import sys
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,7 +36,7 @@ def assert_link_omissions(output, paths, reason, target_content):
     index = (output / "index.md").read_text(encoding="utf-8")
     for path in paths:
         assert {"path": str(path), "reason": reason} in manifest["skipped_files"]
-        label = json.dumps(str(path)).replace('"', "&quot;")
+        label = json.dumps(str(path))
         assert f"- {label}: {reason}" in index
     assert [entry["path"] for entry in manifest["processed_files"]] == ["app.py"]
     assert all(target_content not in contents for contents in snapshot(output).values())
@@ -243,8 +244,7 @@ def test_git_command_failure_preserves_bundle(tmp_path, monkeypatch, failure):
     (repo / "ignored.py").write_text("IGNORED = True\n")
     (repo / ".git/info/exclude").write_text("git-only.py\n")
     (repo / "git-only.py").write_text("WALKED = True\n")
-    args = ["process-repo", "--config-file", str(tmp_path / "missing.yaml"),
-            "--repo-path", str(repo), "--output-dir", str(output)]
+    args = ["process-repo", "--repo-path", str(repo), "--output-dir", str(output)]
     runner = CliRunner()
     initial = runner.invoke(app, args)
     assert initial.exit_code == 0, initial.output
@@ -342,8 +342,7 @@ def test_opt_in_secret_scan_checks_reused_source_before_publishing(tmp_path, cap
     sentinel = "-----BEGIN PRIVATE KEY-----"
     (repo / "example.txt").write_bytes(f"example fixture\r{sentinel}\r".encode("utf-8"))
     runner = CliRunner()
-    args = ["process-repo", "--config-file", str(tmp_path / "missing.yaml"),
-            "--repo-path", str(repo), "--output-dir", str(output)]
+    args = ["process-repo", "--repo-path", str(repo), "--output-dir", str(output)]
     initial = runner.invoke(app, args)
     assert initial.exit_code == 0, initial.output
     before = snapshot(output)
@@ -464,8 +463,7 @@ def test_cleanup_deletes_only_owned_chunks(tmp_path):
 def test_required_artifact_directory_causes_cli_failure(tmp_path):
     repo, output = source(tmp_path)
     (output / "metadata.json").mkdir(parents=True)
-    result = CliRunner().invoke(app, ["process-repo", "--config-file", str(tmp_path / "missing"),
-                                     "--repo-path", str(repo), "--output-dir", str(output)])
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", str(repo), "--output-dir", str(output)])
     assert result.exit_code == 1
     assert not (output / "python/chunk_0.md").exists()
 
@@ -568,3 +566,51 @@ def test_inactive_graph_settings_are_rejected(tmp_path, settings):
     with pytest.raises(ValueError, match="unsupported settings"):
         RepoContentProcessor(repo, output, enable_graph=True, graph_config=settings)
     assert not output.exists()
+
+
+def test_first_export_refuses_to_overwrite_unowned_files(tmp_path):
+    repo, _ = source(tmp_path)
+    docs = repo / "docs"
+    docs.mkdir()
+    (docs / "index.md").write_text("# Hand-written docs\n")
+    (docs / "metadata.json").write_text('{"mine": true}\n')
+    (docs / "notes.txt").write_text("unrelated")
+    before = snapshot(docs)
+
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", str(repo), "--output-dir", str(docs)])
+
+    assert result.exit_code == 1
+    assert "Refusing to overwrite files Pyragify did not create" in result.output
+    assert "index.md" in result.output and "metadata.json" in result.output
+    assert snapshot(docs) == before
+
+
+def test_first_export_may_share_a_directory_without_collisions(tmp_path):
+    repo, output = source(tmp_path)
+    output.mkdir()
+    (output / "notes.txt").write_text("unrelated")
+    RepoContentProcessor(repo, output).process_repo()
+    RepoContentProcessor(repo, output).process_repo()
+    assert (output / "notes.txt").read_text() == "unrelated"
+    assert (output / "index.md").is_file()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+@pytest.mark.parametrize("umask", [0o022, 0o077])
+def test_published_files_follow_umask(tmp_path, umask):
+    repo, output = source(tmp_path)
+    previous = os.umask(umask)
+    try:
+        RepoContentProcessor(repo, output).process_repo()
+        RepoContentProcessor(repo, output).process_repo()
+    finally:
+        os.umask(previous)
+    files = [path for path in output.rglob("*") if path.is_file()]
+    assert {path.name for path in files} >= {"index.md", "metadata.json", "hashes.json", "chunk_0.md"}
+    assert {path.stat().st_mode & 0o777 for path in files} == {0o666 & ~umask}
+
+
+def test_importing_processor_leaves_logging_unconfigured():
+    code = ("import logging, pyragify.processor; "
+            "assert not logging.getLogger().handlers, logging.getLogger().handlers")
+    subprocess.run([sys.executable, "-c", code], check=True)

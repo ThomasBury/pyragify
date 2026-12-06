@@ -5,16 +5,16 @@ description: Build and query Pyragify's experimental code graph to find candidat
 
 # Explore an experimental code graph
 
-Use a project environment with Python 3.12. Install `pyragify[graph]` to build
+Use a project environment with Python 3.12 or newer. Install `pyragify[graph]` to build
 graphs. The base package can query existing graph JSON. Select the
 source root explicitly and use dedicated output paths without symlinks. Output
 must not equal or contain the source root; keep unrelated files elsewhere and
 avoid concurrent exports. Graph relationships can be incomplete or wrong. Query
 results guide source inspection; they do not establish runtime behavior.
 
-The CLI reads `config.yaml` in the working directory unless `--config-file` is
-supplied. CLI options override YAML; missing settings use built-in defaults.
-Paths are relative to the working directory, except relative graph output paths,
+The CLI reads `pyragify.yaml` in the working directory, if present, unless
+`--config-file` names another existing file. CLI options override YAML; missing
+settings use built-in defaults. Paths are relative to the working directory, except relative graph output paths,
 which are under the text output directory. Save this example as
 `pyragify-graph.yaml`, adapting source selection and exclusions:
 
@@ -24,7 +24,7 @@ output_dir: ./pyragify-graph-output
 max_words: 200000
 max_file_size: 10485760
 skip_patterns: ["*.log", ".env", ".env.*"]
-skip_dirs: [node_modules, __pycache__, .venv]
+skip_dirs: [node_modules, __pycache__, .venv, venv]
 graph:
   enabled: true
   output_dir: graphs

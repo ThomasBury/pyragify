@@ -11,13 +11,13 @@ pyragify process-repo --repo-path ./my-project --output-dir ./output
 
 | Option | Behavior |
 | --- | --- |
-| `--config-file PATH` | Read YAML; defaults to `config.yaml` in the current directory |
+| `--config-file PATH` | Read this YAML file, which must exist; otherwise `pyragify.yaml` in the current directory is read if present |
 | `--repo-path PATH` | Override the required source directory |
 | `--output-dir PATH` | Override Markdown and manifest output; defaults to `./output` |
-| `--max-words INTEGER` | Positive hard word limit per Markdown file including headers; oversized files or index fail |
+| `--max-words INTEGER` | Positive hard word limit per Markdown file including headers; the export fails and lists every oversized file, or fails on an oversized index |
 | `--max-file-size INTEGER` | Maximum source file size in bytes; default 10485760 |
 | `--skip-patterns TEXT` | Override configured skip patterns; repeat for multiple patterns |
-| `--skip-dirs TEXT` | Override skipped directory names; repeat for multiple names |
+| `--skip-dirs TEXT` | Override skipped directory names (default `node_modules`, `__pycache__`, `.venv`, `venv`); repeat for multiple names |
 | `--verbose` / `--no-verbose` | Override YAML verbosity for stderr diagnostics |
 | `--enable-graph` / `--no-enable-graph` | Override experimental graph building; building requires `pyragify[graph]` |
 | `--scan-secrets` / `--no-scan-secrets` | Override the optional pre-publication scan, which requires `pyragify[scan]` |
@@ -31,9 +31,14 @@ pyragify process-repo --config-file my-config.yaml \
   --skip-dirs node_modules --skip-dirs __pycache__
 ```
 
-Configuration values apply first; supplied CLI options override them. If the
-config file is missing, provide `--repo-path`. There are no `PYRAGIFY_*`
+Configuration values apply first; supplied CLI options override them. Unknown
+settings and wrongly typed values in the file fail before processing. Without a
+configuration file, provide `--repo-path`. There are no `PYRAGIFY_*`
 environment overrides or alternate configuration filename searches.
+
+The first export into a directory refuses to overwrite existing files at
+artifact paths such as `index.md` or `metadata.json`. Choose an empty or
+dedicated output directory.
 
 Git discovery must succeed for a worktree or explicit `GIT_DIR`. A failure
 leaves the previous export intact. Plain directories use filesystem discovery.
@@ -50,7 +55,7 @@ pyragify query-graph --graph-path output/graphs/repository_graph.json --command 
 | Option | Behavior |
 | --- | --- |
 | `--graph-path PATH` | Explicit graph JSON; otherwise use the current export's manifest |
-| `--config-file PATH` | YAML for the output directory and legacy graph lookup; defaults to `config.yaml` |
+| `--config-file PATH` | YAML for the output directory and legacy graph lookup; defaults to `pyragify.yaml` if present |
 | `--command TEXT` | Required: `stats`, `related`, `hierarchy`, `dependencies`, or `search` |
 | `--entity TEXT` | Node ID for related context; function name or qualified ID for hierarchy; file path for dependencies |
 | `--depth INTEGER` | Related-context traversal depth; default 2 |

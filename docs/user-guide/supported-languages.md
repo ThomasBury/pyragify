@@ -26,6 +26,6 @@ reports that limitation when graphs are enabled. A failed parser cannot remove
 source from the readable handoff.
 
 The `pyragify[graph]` extra installs the official Tree-sitter bindings and eight
-grammar packages at pinned versions on Python 3.12. Repository
+grammar packages at pinned versions, with binary wheels for Python 3.12 to 3.14. Repository
 development uses `uv sync --locked`; do not upgrade the parser independently of
 the declared dependency constraints. See the [graph guide](knowledge-graph.md).

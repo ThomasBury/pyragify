@@ -245,8 +245,7 @@ def test_oversized_source_fails_cli_and_preserves_prior_export(tmp_path):
     RepoContentProcessor(repo, output).process_repo()
     before = {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()}
     (repo / "text.txt").write_text("word " * 100)
-    result = CliRunner().invoke(app, ["process-repo", "--config-file", str(tmp_path / "missing"),
-                                    "--repo-path", str(repo), "--output-dir", str(output), "--max-words", "20"])
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", str(repo), "--output-dir", str(output), "--max-words", "20"])
     assert result.exit_code == 1
     assert "including headers" in result.output
     assert before == {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()}
@@ -304,3 +303,92 @@ def test_export_rerun_removes_owned_legacy_text_parts(tmp_path, separator):
     assert json.loads(ownership.read_text()) == {"chunks": ["python/chunk_0.md"]}
     assert not stale.exists()
     assert unrelated.read_text() == "unowned file"
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize("use_git", [False, True])
+def test_omission_reasons_name_the_rule(tmp_path, use_git):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("VALUE = 1\n")
+    (repo / ".gitignore").write_text(".env*\n")
+    (repo / ".env.example").write_text("API_URL=\n")
+    (repo / ".dockerignore").write_text("docker-only.txt\n")
+    (repo / "docker-only.txt").write_text("excluded by Docker rules\n")
+    (repo / "notes.log").write_text("excluded by a skip pattern\n")
+    (repo / "large.txt").write_text("x" * 101)
+    (repo / "vendor/lib").mkdir(parents=True)
+    for name in ("a.py", "b.py", "lib/c.py"):
+        (repo / "vendor" / name).write_text("VENDORED = True\n")
+    (repo / "evidence/run").mkdir(parents=True)
+    (repo / ".gitignore").write_text(".env*\nevidence/\n")
+    for name in ("a.txt", "run/b.txt"):
+        (repo / "evidence" / name).write_text("tracked despite the ignore rule\n")
+    if use_git:
+        git(repo, "init", "-q")
+        git(repo, "add", "-f", ".env.example", "evidence")
+
+    output = tmp_path / "output"
+    RepoContentProcessor(repo, output, max_file_size=100, skip_patterns=["*.log"],
+                         skip_dirs=["vendor"]).process_repo()
+    manifest = check_handoff(repo, output)
+    omissions = {item["path"]: item["reason"] for item in manifest["skipped_files"]}
+    assert omissions[".env.example"] == "Git ignore rule"
+    assert omissions["docker-only.txt"] == ".dockerignore rule"
+    assert omissions["notes.log"] == "Configured skip pattern"
+    assert omissions["large.txt"] == "File exceeds size limit"
+    # A skipped directory is one entry covering its descendants, in Git and directory modes alike.
+    assert omissions["vendor/"] == "Configured skip directory"
+    assert omissions["evidence/"] == "Git ignore rule"
+    assert not any(path.startswith("evidence/") and path != "evidence/" for path in omissions)
+    assert not any(path.startswith("vendor/") and path != "vendor/" for path in omissions)
+    index = (output / "index.md").read_text()
+    assert '- "vendor/": Configured skip directory' in index
+    assert "&quot;" not in index
+
+
+
+def test_configured_negation_overrides_dockerignore(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".dockerignore").write_text("*.txt\n")
+    (repo / "important.txt").write_text("requested evidence\n")
+    (repo / "other.txt").write_text("excluded by Docker rules\n")
+    (repo / "notes.txt").write_text("excluded by both rule sets\n")
+
+    output = tmp_path / "output"
+    RepoContentProcessor(repo, output, skip_patterns=["!important.txt", "notes.txt"]).process_repo()
+    manifest = check_handoff(repo, output)
+    assert "important.txt" in [item["path"] for item in manifest["processed_files"]]
+    omissions = {item["path"]: item["reason"] for item in manifest["skipped_files"]}
+    assert omissions == {"other.txt": ".dockerignore rule", "notes.txt": "Configured skip pattern"}
+
+def test_default_skip_dirs_exclude_virtual_environments(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".venv/lib/site-packages").mkdir(parents=True)
+    (repo / ".venv/lib/site-packages/dependency.py").write_text("DEPENDENCY = True\n")
+    (repo / "venv").mkdir()
+    (repo / "venv/pyvenv.cfg").write_text("home = /usr/bin\n")
+    (repo / "app.py").write_text("VALUE = 1\n")
+    output = tmp_path / "output"
+    RepoContentProcessor(repo, output).process_repo()
+    manifest = check_handoff(repo, output)
+    assert [item["path"] for item in manifest["processed_files"]] == ["app.py"]
+    omissions = {item["path"]: item["reason"] for item in manifest["skipped_files"]}
+    assert omissions == {".venv/": "Configured skip directory", "venv/": "Configured skip directory"}
+
+
+def test_every_oversized_source_is_reported_at_once(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (repo / name).write_text("word " * 100)
+    (repo / "small.txt").write_text("small\n")
+    with pytest.raises(ValueError, match=r"2 file\(s\) exceed max_words=50") as error:
+        RepoContentProcessor(repo, tmp_path / "output", max_words=50).process_repo()
+    assert "a.txt (" in str(error.value) and "b.txt (" in str(error.value)
+    assert "small.txt" not in str(error.value)
+    assert not (tmp_path / "output/metadata.json").exists()

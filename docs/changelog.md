@@ -5,7 +5,32 @@ All notable changes to Pyragify will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.0] — 2026-12-02
+## [0.7.0] — 2026-12-06
+
+### Breaking
+
+- Load `pyragify.yaml`, not `config.yaml`, from the current directory by default,
+  so an unrelated application `config.yaml` can no longer redirect an export.
+  Rename your file or pass `--config-file config.yaml`.
+- Fail when an explicit `--config-file` does not exist instead of silently
+  using defaults. Without the option, Pyragify reads `pyragify.yaml` from the
+  current directory when it exists and otherwise uses defaults.
+- Reject unknown settings and wrongly typed values in the configuration file
+  before processing. Dormant graph settings remain allowed for source-only exports.
+- Refuse a first export into a directory without `.pyragify-artifacts.json`
+  when it would overwrite an existing file such as `index.md` or `metadata.json`.
+  Export into a new directory instead of one created before 0.3.0, or remove
+  only its old artifacts after moving unrelated files elsewhere.
+- Report specific omission reasons: `Git ignore rule`, `Configured skip
+  directory`, `Configured skip pattern`, `.dockerignore rule`, and `File exceeds
+  size limit` replace `Skipped by pattern or size` and `Excluded directory`.
+  Directory omissions end with `/`. A directory excluded by `skip_dirs` or a
+  Git ignore rule is recorded once rather than once per file.
+- Skip `.venv` and `venv` directories by default, in addition to `node_modules`
+  and `__pycache__`.
+- Remove `RepoContentProcessor.load_ignore_patterns()`. `ignore_patterns` now
+  holds only configured skip patterns, and `dockerignore_patterns` holds root
+  `.dockerignore` rules.
 
 ### Changed
 
@@ -23,6 +48,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Use PyPI as the primary installation route. GitHub Releases offers the same
   wheel and source archive for direct download.
 - Document how handoff recipients can identify omitted paths locally.
+- Support Python 3.12 and newer (`>=3.12`), so projects with open-ended
+  `requires-python` ranges can install Pyragify and its skills. CI tests 3.12,
+  3.13, and 3.14 with locked dependencies, and 3.14 with the newest releases.
+- List every oversized source file and its word count in one error.
+- Show paths in `index.md` and source headings with plain quotes instead of
+  `&quot;` entities.
+- Use pathspec's `GitIgnoreSpec`, avoiding deprecation warnings with pathspec 1.x.
+- Exclude planning notes, local configuration, and screenshots from the sdist.
+- Document a paired chat evaluation of answers when evidence is omitted, with a
+  reproducible harness in `scripts/evaluate_omissions.py`.
 
 ### Fixed
 
@@ -37,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and manifest, including when a discovered file is under a link.
 - Reject explicit relationship filters and non-JSON graph formats before
   processing, even for source-only exports.
+- Create published files with permissions from the umask instead of `0600`.
+- Stop configuring the root logger when `pyragify.processor` is imported.
 
 ## [0.6.0] — 2026-11-20
 

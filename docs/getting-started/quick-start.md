@@ -11,8 +11,8 @@ For a standalone CLI installation, activate its environment and use `pyragify`
 in place of `uv run pyragify` in these examples. To work through an agent, see
 [example skill requests](installation.md#use-the-skills).
 
-The CLI reads `config.yaml` in the current directory by default. Options override
-its values. To save a repeatable configuration:
+The CLI reads `pyragify.yaml` in the current directory when it exists. Options
+override its values. To save a repeatable configuration, write `pyragify.yaml`:
 
 ```yaml
 repo_path: ./my-project
@@ -20,14 +20,17 @@ output_dir: ./output
 max_words: 200000
 max_file_size: 10485760
 skip_patterns: ["*.log"]
-skip_dirs: [node_modules, __pycache__]
+skip_dirs: [node_modules, __pycache__, .venv, venv]
 graph:
   enabled: false
 ```
 
 ```bash
-uv run pyragify process-repo --config-file config.yaml
+uv run pyragify process-repo
 ```
+
+Unknown settings or wrongly typed values fail before processing. Use
+`--config-file other.yaml` to read a different file.
 
 Open `output/index.md`. Follow the file links to complete source blocks, use their
 paths and source line ranges to locate definitions, and read the omissions list.
@@ -36,8 +39,9 @@ ranges. Included source appears once; imports, decorators, async code, comments,
 and Markdown headings are retained.
 
 Every generated Markdown file must fit `max_words`, including its headers and
-the index. Files are indivisible. If a source file or the index cannot fit,
-processing fails with a message to increase the limit or reduce the selection.
+the index. Files are indivisible. If source files or the index cannot fit,
+processing fails, lists every oversized file, and asks you to increase the limit
+or reduce the selection.
 The limit counts whitespace-separated words, not model tokens.
 
 Run the same command after editing your repository. Unchanged files reuse the
@@ -48,7 +52,7 @@ sources or run concurrent exports during processing.
 Graph building is experimental and requires the `pyragify[graph]` extra.
 
 ```bash
-uv run pyragify process-repo --config-file config.yaml --enable-graph
+uv run pyragify process-repo --enable-graph
 uv run pyragify query-graph --graph-path output/graphs/repository_graph.json --command stats
 ```
 
@@ -111,7 +115,7 @@ the omission:
     "skipped_files": [
         {
             "path": "debug.log",
-            "reason": "Skipped by pattern or size"
+            "reason": "Configured skip pattern"
         }
     ]
 }
@@ -128,13 +132,13 @@ the [Pyragify repository](https://github.com/ThomasBury/pyragify):
 
 ```bash
 uv sync --locked --group dev
-uv run pyragify process-repo --config-file config.yaml
+uv run pyragify process-repo
 ```
 
-Open `output/index.md` to see the selected files and omissions for your checkout.
-Follow the `config.yaml` link to its complete source block. To verify the block,
-open `output/metadata.json`, find `config.yaml` in `processed_files`, and read
-`output.part` as bytes. The slice `[start_byte:end_byte]` should match your
-`config.yaml`. The top-level `summary` gives the file and word counts for this
+This reads the checkout's `pyragify.yaml`. Open `output/index.md` to see the
+selected files and omissions for your checkout. Follow the `pyragify.yaml` link
+to its complete source block. To verify the block, open `output/metadata.json`,
+find `pyragify.yaml` in `processed_files`, and read `output.part` as bytes. The
+slice `[start_byte:end_byte]` should match your `pyragify.yaml`. The top-level `summary` gives the file and word counts for this
 run, and `skipped_files` records omissions. Use the values from the export you
 are reading because source changes can move byte ranges and change hashes.

@@ -1,14 +1,19 @@
 import json
 import logging
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from click import unstyle
 from typer.testing import CliRunner
 
 from pyragify.cli import app
+
+
+def unstyle(text: str) -> str:
+    """Strip ANSI styling; Typer releases differ in whether they bundle Click."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", text)
 
 
 def _capture_processor(monkeypatch):
@@ -34,8 +39,6 @@ def test_process_repo_without_config_uses_processor_defaults(tmp_path, monkeypat
         app,
         [
             "process-repo",
-            "--config-file",
-            str(tmp_path / "missing.yaml"),
             "--repo-path",
             str(repo_path),
         ],
@@ -125,13 +128,112 @@ graph:
 def test_process_repo_requires_repo_path_without_config(tmp_path, monkeypatch):
     captured = _capture_processor(monkeypatch)
 
-    result = CliRunner().invoke(
-        app,
-        ["process-repo", "--config-file", str(tmp_path / "missing.yaml")],
-    )
+    result = CliRunner().invoke(app, ["process-repo"])
 
     assert result.exit_code == 1
+    assert "repo_path" in result.output
     assert "kwargs" not in captured
+
+
+def test_explicit_missing_config_file_fails(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+
+    result = CliRunner().invoke(app, ["process-repo", "--config-file", "missing.yaml",
+                                      "--repo-path", "repo"])
+
+    assert result.exit_code == 2
+    assert "missing.yaml" in unstyle(result.output)
+    assert "kwargs" not in captured
+
+
+def test_unrelated_config_yaml_is_not_loaded(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "config.yaml").write_text("output_dir: ./data\ndatabase:\n  host: localhost\n",
+                                          encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", "repo"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["kwargs"]["output_dir"] == Path("./output")
+
+
+@pytest.mark.parametrize(("yaml", "message"), [
+    ("output_dir: ./data\ndatabase:\n  host: localhost\n", "unknown settings: database"),
+    ("skip_dir: [tests]\n", "unknown settings: skip_dir"),
+    ("max_words: lots\n", "max_words must be an integer"),
+    ("max_words: true\n", "max_words must be an integer"),
+    ("skip_patterns: '*.log'\n", "skip_patterns must be a list of strings"),
+    ("verbose: 'yes'\n", "verbose must be true or false"),
+    ("graph: true\n", "graph must be a mapping"),
+    ("graph:\n  enabled: 'no'\n", "graph.enabled must be true or false"),
+    ("- repo_path\n", "must contain a YAML mapping"),
+    ("repo_path: [unclosed\n", "Could not read configuration file"),
+])
+def test_invalid_config_fails_before_processing(tmp_path, monkeypatch, yaml, message):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text(yaml, encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", "repo"])
+
+    assert result.exit_code == 1
+    assert message in result.output
+    assert "Traceback" not in result.output
+    assert "kwargs" not in captured
+
+
+def test_empty_yaml_settings_use_defaults(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text("repo_path: repo\nskip_dirs:\ngraph:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["kwargs"] == {"repo_path": Path("repo"), "output_dir": Path("./output"),
+                                  "enable_graph": False, "graph_config": {}}
+
+
+def test_cli_overrides_apply_before_interpolation(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: old\noutput_dir: ${repo_path}/export\nmax_words: 500\ngraph:\n"
+        "  output_dir: ${output_dir}/graphs\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", "new", "--enable-graph"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["kwargs"] == {"repo_path": Path("new"), "output_dir": Path("new/export"),
+                                  "enable_graph": True, "max_words": 500,
+                                  "graph_config": {"output_dir": "new/export/graphs", "enabled": True}}
+
+
+def test_empty_graph_settings_use_defaults(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: repo\ngraph:\n  enabled: true\n  output_dir:\n  format:\n  outptu_dir:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo"])
+
+    assert result.exit_code == 0, result.output
+    # The misspelled key stays, so the processor's unsupported-setting check still rejects it.
+    assert captured["kwargs"]["graph_config"] == {"enabled": True, "outptu_dir": None}
+
+
+def test_empty_misspelled_graph_setting_is_rejected(tmp_path):
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: repo\ngraph:\n  enabled: true\n  outptu_dir:\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo"])
+
+    assert result.exit_code == 1
+    assert "outptu_dir" in unstyle(result.output)
 
 
 @pytest.mark.parametrize(("yaml_verbose", "override", "debug"), [
@@ -143,7 +245,7 @@ def test_process_repo_verbose_reports_cache_reuse_on_stderr(tmp_path, yaml_verbo
     repo = tmp_path / "source"
     repo.mkdir()
     (repo / "app.py").write_text("print('hello')\n", encoding="utf-8")
-    config = tmp_path / "config.yaml"
+    config = tmp_path / "pyragify.yaml"
     config.write_text(
         f"repo_path: source\noutput_dir: export\nverbose: {str(yaml_verbose).lower()}\n",
         encoding="utf-8",
@@ -172,8 +274,7 @@ def test_process_repo_restores_package_logger_level(tmp_path, monkeypatch, fails
 
     monkeypatch.setattr("pyragify.cli.RepoContentProcessor.process_repo", process)
     result = CliRunner().invoke(
-        app, ["process-repo", "--config-file", str(tmp_path / "missing.yaml"),
-              "--repo-path", str(tmp_path), "--output-dir", str(tmp_path / "export"),
+        app, ["process-repo", "--repo-path", str(tmp_path), "--output-dir", str(tmp_path / "export"),
               "--verbose"],
     )
     assert result.exit_code == int(fails), result.output
@@ -210,7 +311,7 @@ def test_source_only_yaml_allows_dormant_graph_settings(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "source").mkdir()
     (tmp_path / "source/app.py").write_text("print('hello')\n", encoding="utf-8")
-    (tmp_path / "config.yaml").write_text(
+    (tmp_path / "pyragify.yaml").write_text(
         "repo_path: source\noutput_dir: export\ngraph:\n"
         "  enabled: false\n  format: graphml\n  relationships: [calls]\n",
         encoding="utf-8",
@@ -240,7 +341,7 @@ def test_query_graph_invalid_command_does_not_echo_exit_code(tmp_path):
     assert "Error: 1" not in result.output
 
 
-@pytest.mark.parametrize("config_name", ["config.yaml", "custom.yaml"])
+@pytest.mark.parametrize("config_name", ["pyragify.yaml", "custom.yaml"])
 @pytest.mark.parametrize("graph_dir", ["custom-graphs", "../external-graphs"])
 def test_query_graph_resolves_configured_output(tmp_path, monkeypatch, config_name, graph_dir):
     monkeypatch.chdir(tmp_path)
@@ -263,7 +364,7 @@ def test_query_graph_resolves_configured_output(tmp_path, monkeypatch, config_na
     # Change the config's graph path. The current manifest still identifies the export.
     config_path.write_text(config_path.read_text(encoding="utf-8").replace(
         f"output_dir: {graph_dir}", "output_dir: unused-graphs"), encoding="utf-8")
-    options = ["--config-file", config_name] if config_name != "config.yaml" else []
+    options = ["--config-file", config_name] if config_name != "pyragify.yaml" else []
     query = runner.invoke(app, ["query-graph", "--command", "stats", *options])
     assert query.exit_code == 0, query.output
     assert json.loads(query.output)["total_nodes"] == 2
