@@ -2,7 +2,7 @@ import typer
 import logging
 from pathlib import Path
 from typing import Any
-from omegaconf import OmegaConf
+from omegaconf import DictConfig, OmegaConf
 from pyragify.processor import RepoContentProcessor, load_json
 
 # Configure logging
@@ -42,29 +42,46 @@ def _check_type(value: Any, expected: type, name: str, source: Path) -> None:
         raise ValueError(f"{source}: {name} must be {_TYPE_NAMES[expected]}, got {value!r}")
 
 
-def _read_config(config_file: Path | None) -> dict[str, Any]:
-    """Load and validate settings from an explicit file, or from pyragify.yaml when present."""
+def _read_config(config_file: Path | None, overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Load settings from an explicit file, or from pyragify.yaml when present, apply overrides, and validate.
+
+    Overrides, including ``graph`` sub-settings, apply before interpolations such as ``${repo_path}``
+    resolve, so dependent settings use the final values. ``None`` overrides are ignored.
+    """
     path = config_file if config_file is not None else Path(CONFIG_FILENAME)
-    if config_file is None and not path.is_file():
-        return {}
+    loaded = config_file is not None or path.is_file()
+    overrides = dict(overrides or {})
+    graph_overrides = {key: value for key, value in (overrides.pop("graph", None) or {}).items()
+                       if value is not None}
     try:
-        config = OmegaConf.to_container(OmegaConf.load(path), resolve=True)
+        config = OmegaConf.load(path) if loaded else OmegaConf.create()
     except Exception as error:
         raise ValueError(f"Could not read configuration file '{path}': {error}") from error
-    if config is None:
-        return {}
-    if not isinstance(config, dict):
+    if not isinstance(config, DictConfig):
         raise ValueError(f"{path} must contain a YAML mapping of settings")
-    unknown = sorted(map(str, set(config) - set(_SETTING_TYPES)))
+    unknown = sorted(map(str, set(config.keys()) - set(_SETTING_TYPES)))
     if unknown:
         raise ValueError(f"{path} has unknown settings: {', '.join(unknown)}. "
                          f"Supported settings: {', '.join(_SETTING_TYPES)}")
-    for key, value in config.items():
+    try:
+        for key, value in overrides.items():
+            if value is not None:
+                config[key] = str(value) if isinstance(value, Path) else value
+        if graph_overrides and config.get("graph") is None:
+            config["graph"] = {}
+        if graph_overrides and isinstance(config.get("graph"), DictConfig):
+            for key, value in graph_overrides.items():
+                config["graph"][key] = value
+        settings = OmegaConf.to_container(config, resolve=True)
+    except Exception as error:
+        raise ValueError(f"Could not resolve configuration file '{path}': {error}") from error
+    for key, value in settings.items():
         _check_type(value, _SETTING_TYPES[key], key, path)
     for key, expected in _GRAPH_SETTING_TYPES.items():
-        _check_type((config.get("graph") or {}).get(key), expected, f"graph.{key}", path)
-    logger.info(f"Loaded configuration from '{path}'")
-    return config
+        _check_type((settings.get("graph") or {}).get(key), expected, f"graph.{key}", path)
+    if loaded:
+        logger.info(f"Loaded configuration from '{path}'")
+    return settings
 
 
 def _output_dir(config: dict[str, Any]) -> Path:
@@ -142,13 +159,6 @@ def process_repo(
     if graph_format is not None and graph_format != "json":
         raise typer.BadParameter("Only JSON graph output is supported.", param_hint="--graph-format")
 
-    try:
-        config = _read_config(config_file)
-    except ValueError as error:
-        typer.echo(f"Error: {error}", err=True)
-        raise typer.Exit(code=1)
-
-    # Apply CLI overrides
     overrides = {
         "repo_path": repo_path,
         "output_dir": output_dir,
@@ -158,22 +168,14 @@ def process_repo(
         "skip_dirs": skip_dirs,
         "verbose": verbose,
         "scan_secrets": scan_secrets,
+        "graph": {"enabled": enable_graph, "output_dir": graph_output_dir, "format": graph_format},
     }
-    for key, value in overrides.items():
-        if value is not None:
-            config[key] = value
-
-    # Handle graph configuration
+    try:
+        config = _read_config(config_file, overrides)
+    except ValueError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1)
     config["graph"] = dict(config.get("graph") or {})
-
-    graph_overrides = {
-        "enabled": enable_graph,
-        "output_dir": graph_output_dir,
-        "format": graph_format,
-    }
-    for key, value in graph_overrides.items():
-        if value is not None:
-            config["graph"][key] = value
 
     # Validate repo_path after config is loaded and merged
     resolved_repo_path = config.get("repo_path")

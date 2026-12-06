@@ -196,6 +196,22 @@ def test_empty_yaml_settings_use_defaults(tmp_path, monkeypatch):
                                   "enable_graph": False, "graph_config": {}}
 
 
+def test_cli_overrides_apply_before_interpolation(tmp_path, monkeypatch):
+    captured = _capture_processor(monkeypatch)
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "pyragify.yaml").write_text(
+        "repo_path: old\noutput_dir: ${repo_path}/export\nmax_words: 500\ngraph:\n"
+        "  output_dir: ${output_dir}/graphs\n", encoding="utf-8")
+
+    result = CliRunner().invoke(app, ["process-repo", "--repo-path", "new", "--enable-graph"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["kwargs"] == {"repo_path": Path("new"), "output_dir": Path("new/export"),
+                                  "enable_graph": True, "max_words": 500,
+                                  "graph_config": {"output_dir": "new/export/graphs", "enabled": True}}
+
+
 @pytest.mark.parametrize(("yaml_verbose", "override", "debug"), [
     (False, "--verbose", True),
     (True, None, True),

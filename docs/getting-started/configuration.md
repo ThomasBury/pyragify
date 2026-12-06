@@ -57,6 +57,8 @@ pyragify process-repo --repo-path ./my-project \
   --skip-dirs node_modules --skip-dirs __pycache__
 ```
 
+Command-line values replace file values before OmegaConf interpolations
+resolve, so `output_dir: ${repo_path}/export` follows `--repo-path`.
 Repeat list options rather than joining values with commas. See the
 [CLI reference](../user-guide/cli-reference.md) for all options.
 
