@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `&quot;` entities.
 - Use pathspec's `GitIgnoreSpec`, avoiding deprecation warnings with pathspec 1.x.
 - Exclude planning notes, local configuration, and screenshots from the sdist.
+- Document a paired chat evaluation of answers when evidence is omitted, with a
+  reproducible harness in `scripts/evaluate_omissions.py`.
 
 ### Fixed
 

@@ -45,6 +45,50 @@ locate files in the bundle. For this small fixture, that structure came with
 covers one fixture and one response per condition. It leaves file-upload
 behavior, NotebookLM retrieval, and larger repositories unmeasured.
 
+## Chat answers when context is omitted
+
+On December 6, 2026, a second paired comparison asked whether a chat can tell
+excluded evidence from absent evidence. The fixture was Pyragify's own repository
+at [`a8d495f`](https://github.com/ThomasBury/pyragify/tree/a8d495f3535de35c29dbbd10bd7c452020e77255),
+exported as a runtime-source handoff: `tests/`, `docs/`, and `scripts/` were
+skipped directories, and `uv.lock`, `PLAN.md`, and `PRD.md` were skipped files.
+Both conditions held the same 20 retained files. The baseline supplied them as
+raw documents (194,111 prompt bytes); the handoff supplied `index.md`, the
+Markdown parts, and `metadata.json` (211,850 bytes, 9% more).
+
+Four questions had a true answer of "yes" whose evidence had been excluded: tests
+for invalid UTF-8 input, a dependency lockfile, a graph benchmark script, and a
+documented checksum release step. A control asked for the default `max_words`,
+and a true-absence question asked about a Dockerfile. The prompt kept the earlier
+instruction to "say unknown" when evidence is absent. Each condition ran three
+times in fresh, ephemeral Codex CLI 0.174.0 sessions with the default hosted
+model, no user configuration or global instructions, and no tool use. The
+scoring rubric was written before any session ran.
+
+| Result over three runs | Raw files | Pyragify handoff |
+| --- | ---: | ---: |
+| False claims that excluded evidence does not exist | 0/12 | 0/12 |
+| Answers naming the omitted location to check | 2/12 | 12/12 |
+| Control (`max_words` default 200,000) correct | 3/3 | 3/3 |
+| True absence (no Dockerfile) not contradicted | 3/3 | 3/3 |
+
+With the "say unknown" instruction, neither condition invented an absence, so
+the handoff did not improve correctness here. It changed the explanation: every
+handoff answer to the four excluded-evidence questions cited the omission list
+and named `tests/`, `uv.lock`, `scripts/`, or `docs/` as missing from the
+material. The raw condition answered the test, benchmark, and release questions
+with a bare "unknown" in all three runs; it inferred the lockfile only from
+`AGENTS.md`. Both conditions answered the Dockerfile question "unknown" rather
+than "no". This is one fixture, one model family, and three runs per condition;
+prompts without the "say unknown" instruction and larger repositories remain
+unmeasured.
+
+To reproduce, run `uv run --locked python scripts/evaluate_omissions.py WORKDIR`
+from this checkout with the Codex CLI signed in. `--dry-run` rebuilds both
+prompts and prints SHA-256 digests to compare with the
+[evaluation record](../benchmarks/omission-awareness.json), which contains the
+responses, token usage, and per-answer scores.
+
 ## Detecting omitted context locally
 
 A recipient with only a handoff can check whether a missing file was excluded
