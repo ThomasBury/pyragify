@@ -112,8 +112,12 @@ uv resolves the dependency against the consuming project's whole declared
 declares `>=3.12` without an upper bound, so this works for open-ended ranges
 such as `>=3.12` or `>=3.13`. If your project still supports Python 3.11 or
 older, add `--marker 'python_version >= "3.12"'` to `uv add` to limit this
-development dependency to supported interpreters. Use `uv run pyragify` for
-exports; `uvx library-skills` scans the project's synced `.venv`. See
+development dependency to supported interpreters. The environment then contains
+Pyragify only when it uses Python 3.12 or newer. If your project pins an older
+interpreter, select a newer one with `uv run --python 3.12 pyragify ...`; uv
+recreates `.venv` with that interpreter. `uvx library-skills` scans the
+project's synced `.venv`, so run it after the environment uses Python 3.12 or
+newer. See
 [uv's resolution rules](https://docs.astral.sh/uv/concepts/resolution/).
 
 [Library Skills](https://library-skills.io/create/) discovers skills inside

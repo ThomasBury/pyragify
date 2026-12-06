@@ -31,7 +31,7 @@ graph:
 | `output_dir` | `./output` | Dedicated Markdown and manifest output directory |
 | `max_words` | `200000` | Positive hard word limit per Markdown file, including formatting; oversized files or index fail |
 | `max_file_size` | `10485760` | Maximum source size in bytes |
-| `skip_patterns` | Built-in image patterns and `.git` | Additional patterns, using gitignore syntax; they follow `.dockerignore` rules, so `!path` re-includes a file `.dockerignore` excludes |
+| `skip_patterns` | Built-in image patterns and `.git` | Additional patterns, using gitignore syntax; they follow `.dockerignore` rules, so `!path` re-includes a file `.dockerignore` excludes, unless it excludes a parent directory of the file |
 | `skip_dirs` | `[node_modules, __pycache__, .venv, venv]` | Directory names to exclude at any depth; a list you supply replaces these defaults, and an empty list uses them |
 | `verbose` | `false` | Enable debug logging |
 | `scan_secrets` | `false` | Check selected source with detect-secrets before publication |
@@ -170,7 +170,8 @@ listed chunks are removed when obsolete. When this list is absent, the export
 refuses to overwrite any existing file at an artifact path, such as `index.md`,
 `metadata.json`, or `python/chunk_0.md`, and names the conflicting files. Choose
 an empty or dedicated directory instead. Exports from before Pyragify 0.3.0 lack
-the list; delete such an output directory before exporting into it again.
+the list; export into a new directory, or move unrelated files elsewhere and
+remove only the old artifacts before exporting into it again.
 Unrelated files that do not collide with artifact names are left untouched, but
 keep them elsewhere. Do not run concurrent exports into the same
 output directories. Rollback handles raised errors, not process termination or

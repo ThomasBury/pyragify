@@ -13,17 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so an unrelated application `config.yaml` can no longer redirect an export.
   Rename your file or pass `--config-file config.yaml`.
 - Fail when an explicit `--config-file` does not exist instead of silently
-  using defaults. Omit the option to run without a configuration file.
+  using defaults. Without the option, Pyragify reads `pyragify.yaml` from the
+  current directory when it exists and otherwise uses defaults.
 - Reject unknown settings and wrongly typed values in the configuration file
   before processing. Dormant graph settings remain allowed for source-only exports.
 - Refuse a first export into a directory without `.pyragify-artifacts.json`
   when it would overwrite an existing file such as `index.md` or `metadata.json`.
-  Delete pre-0.3.0 output directories before exporting into them again.
+  Export into a new directory instead of one created before 0.3.0, or remove
+  only its old artifacts after moving unrelated files elsewhere.
 - Report specific omission reasons: `Git ignore rule`, `Configured skip
   directory`, `Configured skip pattern`, `.dockerignore rule`, and `File exceeds
   size limit` replace `Skipped by pattern or size` and `Excluded directory`.
-  Directory omissions end with `/`, and a skipped directory is recorded once
-  rather than once per file.
+  Directory omissions end with `/`. A directory excluded by `skip_dirs` or a
+  Git ignore rule is recorded once rather than once per file.
 - Skip `.venv` and `venv` directories by default, in addition to `node_modules`
   and `__pycache__`.
 - Remove `RepoContentProcessor.load_ignore_patterns()`. `ignore_patterns` now

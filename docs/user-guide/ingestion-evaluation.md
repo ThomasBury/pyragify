@@ -74,9 +74,8 @@ scoring rubric was written before any session ran.
 
 With the "say unknown" instruction, neither condition invented an absence, so
 the handoff did not improve correctness here. It changed the explanation: every
-handoff answer to the four excluded-evidence questions cited the omission list
-and named `tests/`, `uv.lock`, `scripts/`, or `docs/` as missing from the
-material. The raw condition answered the test, benchmark, and release questions
+handoff answer to the four excluded-evidence questions named `tests/`,
+`uv.lock`, `scripts/`, or `docs/` as missing from the material. The raw condition answered the test, benchmark, and release questions
 with a bare "unknown" in all three runs; it inferred the lockfile only from
 `AGENTS.md`. Both conditions answered the Dockerfile question "unknown" rather
 than "no". This is one fixture, one model family, and three runs per condition;
