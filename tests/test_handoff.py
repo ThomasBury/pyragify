@@ -350,6 +350,22 @@ def test_omission_reasons_name_the_rule(tmp_path, use_git):
     assert "&quot;" not in index
 
 
+
+def test_configured_negation_overrides_dockerignore(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".dockerignore").write_text("*.txt\n")
+    (repo / "important.txt").write_text("requested evidence\n")
+    (repo / "other.txt").write_text("excluded by Docker rules\n")
+    (repo / "notes.txt").write_text("excluded by both rule sets\n")
+
+    output = tmp_path / "output"
+    RepoContentProcessor(repo, output, skip_patterns=["!important.txt", "notes.txt"]).process_repo()
+    manifest = check_handoff(repo, output)
+    assert "important.txt" in [item["path"] for item in manifest["processed_files"]]
+    omissions = {item["path"]: item["reason"] for item in manifest["skipped_files"]}
+    assert omissions == {"other.txt": ".dockerignore rule", "notes.txt": "Configured skip pattern"}
+
 def test_default_skip_dirs_exclude_virtual_environments(tmp_path):
     repo = tmp_path / "repo"
     (repo / ".venv/lib/site-packages").mkdir(parents=True)

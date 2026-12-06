@@ -765,8 +765,11 @@ class RepoContentProcessor:
         self.scan_secrets = scan_secrets
         self.skip_patterns = list(dict.fromkeys(DEFAULT_SKIP_PATTERNS + (skip_patterns or [])))
         self.skip_dirs = skip_dirs or list(DEFAULT_SKIP_DIRS)
-        self.dockerignore_patterns = self._load_dockerignore()
+        dockerignore = self._load_dockerignore()
+        self.dockerignore_patterns = pathspec.GitIgnoreSpec.from_lines(dockerignore)
         self.ignore_patterns = pathspec.GitIgnoreSpec.from_lines(self.skip_patterns)
+        # Configured patterns follow .dockerignore, so a configured negation re-includes a path.
+        self._selection_patterns = pathspec.GitIgnoreSpec.from_lines(dockerignore + self.skip_patterns)
         self._omitted = set()
         self.current_word_counts = defaultdict(int)
         self.content_buffers = defaultdict(bytearray)
@@ -1158,14 +1161,14 @@ class RepoContentProcessor:
             self.repo_graph.merge(file_graph)
             logger.debug(f"Merged cached graph for {relative_path} into repository graph")
 
-    def _load_dockerignore(self) -> pathspec.GitIgnoreSpec:
-        """Load ignore patterns from the source root's ``.dockerignore``, if present."""
+    def _load_dockerignore(self) -> list[str]:
+        """Read ignore patterns from the source root's ``.dockerignore``, if present."""
         file_path = self.repo_path / ".dockerignore"
         lines = []
         if file_path.is_file() and not file_path.is_symlink():
             logger.info("Loading ignore patterns from .dockerignore")
             lines = file_path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
-        return pathspec.GitIgnoreSpec.from_lines(lines)
+        return lines
 
     def should_skip(self, file_path: Path) -> bool:
         """
@@ -1202,10 +1205,10 @@ class RepoContentProcessor:
         for depth, part in enumerate(directories, start=1):
             if part in self.skip_dirs:
                 return Path(*relative.parts[:depth]).as_posix() + "/", "Configured skip directory"
-        if self.dockerignore_patterns.match_file(pattern_path):
+        if self._selection_patterns.match_file(pattern_path):
+            if self.ignore_patterns.match_file(pattern_path):
+                return path, "Configured skip pattern"
             return path, ".dockerignore rule"
-        if self.ignore_patterns.match_file(pattern_path):
-            return path, "Configured skip pattern"
         if not is_dir and file_path.stat().st_size > self.max_file_size:
             return path, "File exceeds size limit"
         return None
